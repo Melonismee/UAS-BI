@@ -1,0 +1,11 @@
+.env
+.git
+data
+logs
+outputs
+models
+backups
+tmp
+.venv
+__pycache__
+config/airflow/passwords.json

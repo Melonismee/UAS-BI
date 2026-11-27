@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+data/input/*
+data/raw/*
+logs/*
+outputs/*
+models/*
+tmp/
+backups/*
+config/airflow/passwords.json
+dokument/*
