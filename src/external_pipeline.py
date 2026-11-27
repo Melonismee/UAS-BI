@@ -14,18 +14,29 @@ from psycopg.types.json import Jsonb
 
 from src.booking_pipeline import connect, copy_rows, mart_controls
 from src.external_sources import (END, LOCATIONS, START, VERSION, api_sources,
+<<<<<<< HEAD
                                   parse_ine, snapshot_sources, source_snapshot_id, validate_records)
 from src.raw_storage import RawStorageError, read_raw, write_manifest, write_raw
+=======
+                                  parse_ine, snapshot_sources, validate_records)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 
 LOG = logging.getLogger("nhg.external")
 
 
 def register_source(conn, manifest):
+<<<<<<< HEAD
     identifier = source_snapshot_id(manifest)
     conn.execute("""
         INSERT INTO audit.source_snapshot(snapshot_id,source_name,sha256,byte_size,raw_path,parser_version)
         VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (snapshot_id) DO UPDATE SET raw_path=excluded.raw_path
         WHERE excluded.raw_path LIKE 's3://%%' OR audit.source_snapshot.raw_path NOT LIKE 's3://%%'
+=======
+    identifier = manifest["source_name"] + "_" + manifest["sha256"]
+    conn.execute("""
+        INSERT INTO audit.source_snapshot(snapshot_id,source_name,sha256,byte_size,raw_path,parser_version)
+        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     """, (identifier, manifest["source_name"], manifest["sha256"], manifest["byte_size"],
           manifest["raw_path"], VERSION))
 
@@ -61,10 +72,20 @@ def bundle_manifest(conn, records, manifests, run_id, mode, fallback_error):
                 "weather_model": "ERA5" if mode == "api" else "not supplied in user CSV",
                 "weather_timezone": "Europe/Lisbon" if mode == "api" else "not supplied in user CSV",
                 "fallback_error": fallback_error}
+<<<<<<< HEAD
     prefix = f"external_bundles/{checksum}"
     identity_path = write_raw(f"{prefix}/identity.json", encoded)
     read_raw(identity_path, checksum, len(encoded))
     write_manifest(f"{prefix}/manifest.json", manifest)
+=======
+    path = Path("data/raw/external_bundles") / checksum
+    path.mkdir(parents=True, exist_ok=True)
+    target = path / "manifest.json"
+    identity_path = path / "identity.json"
+    identity_path.write_bytes(encoded)
+    if not target.exists():
+        target.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     with conn.transaction():
         for source in manifests:
             register_source(conn, source)
@@ -72,6 +93,7 @@ def bundle_manifest(conn, records, manifests, run_id, mode, fallback_error):
             INSERT INTO audit.source_snapshot(snapshot_id,source_name,sha256,byte_size,raw_path,parser_version)
             VALUES (%s,'external',%s,%s,%s,%s)
             ON CONFLICT(snapshot_id) DO UPDATE SET raw_path=excluded.raw_path,byte_size=excluded.byte_size
+<<<<<<< HEAD
             WHERE excluded.raw_path LIKE 's3://%%' OR audit.source_snapshot.raw_path NOT LIKE 's3://%%'
         """, (snapshot, checksum, len(encoded), str(identity_path), VERSION))
         conn.execute("""
@@ -79,10 +101,18 @@ def bundle_manifest(conn, records, manifests, run_id, mode, fallback_error):
             VALUES (%s,%s,%s,'2015-01-01','2017-12-31') ON CONFLICT (snapshot_id) DO UPDATE SET manifest=excluded.manifest
             WHERE (SELECT raw_path FROM audit.source_snapshot WHERE snapshot_id=excluded.snapshot_id)=%s
         """, (snapshot, mode, Jsonb(manifest), identity_path))
+=======
+        """, (snapshot, checksum, len(encoded), str(identity_path), VERSION))
+        conn.execute("""
+            INSERT INTO audit.external_bundle(snapshot_id,mode,manifest,calendar_start,calendar_end)
+            VALUES (%s,%s,%s,'2015-01-01','2017-12-31') ON CONFLICT DO NOTHING
+        """, (snapshot, mode, Jsonb(manifest)))
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
         conn.execute("UPDATE audit.pipeline_run SET snapshot_id=%s WHERE run_id=%s", (snapshot,run_id))
     return snapshot, manifest
 
 
+<<<<<<< HEAD
 def stage_records(conn, snapshot, records):
     with conn.transaction():
         conn.execute("DELETE FROM staging.external_record WHERE snapshot_id=%s", (snapshot,))
@@ -105,6 +135,13 @@ def staged_records(conn, snapshot):
 
 def record_quality(conn, run_id, issues):
     with conn.transaction():
+=======
+def stage_records(conn, snapshot, run_id, records, issues):
+    with conn.transaction():
+        conn.execute("DELETE FROM staging.external_record WHERE snapshot_id=%s", (snapshot,))
+        copy_rows(conn, "staging.external_record", ["snapshot_id","source_name","source_row_number","attributes"],
+                  ((snapshot, source, i, Jsonb(row)) for source, rows in records.items() for i,row in enumerate(rows,1)))
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
         copy_rows(conn, "audit.quarantine_external", ["run_id","source_name","source_row_number","reason","attributes"],
                   ((run_id,source,number,reason,Jsonb(row)) for source,number,reason,row in issues))
         copy_rows(conn, "audit.quality_result", ["run_id","check_name","issue_count","severity"],
@@ -196,7 +233,11 @@ def save_report(report):
 
 
 def load(folder, mode="snapshot", allow_snapshot_fallback=False, timeout=20, attempts=3,
+<<<<<<< HEAD
          fail_before_publish=False, reprocess=False, fetcher=None, *, archived=None):
+=======
+         fail_before_publish=False, reprocess=False, fetcher=None):
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     start = time.perf_counter()
     run_id = uuid.uuid4()
     report = {"run_id":str(run_id),"requested_mode":mode,"parser_version":VERSION}
@@ -218,22 +259,33 @@ def load(folder, mode="snapshot", allow_snapshot_fallback=False, timeout=20, att
                     if fetcher is not None:
                         kwargs["fetcher"] = fetcher
                     records, manifests = api_sources(run_id,**kwargs)
+<<<<<<< HEAD
                 except RawStorageError:
                     raise
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
                 except Exception as exc:
                     if not allow_snapshot_fallback:
                         raise
                     fallback_error = str(exc)
                     actual_mode = "snapshot_fallback"
                     LOG.warning("run=%s explicit snapshot fallback: %s",run_id,exc)
+<<<<<<< HEAD
                     records, manifests = snapshot_sources(folder,run_id,archived)
             else:
                 records, manifests = snapshot_sources(folder,run_id,archived)
             records["tourism"], ine_manifests = parse_ine(folder,run_id,archived)
+=======
+                    records, manifests = snapshot_sources(folder,run_id)
+            else:
+                records, manifests = snapshot_sources(folder,run_id)
+            records["tourism"], ine_manifests = parse_ine(folder,run_id)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
             manifests.extend(ine_manifests)
             snapshot, manifest = bundle_manifest(conn,records,manifests,run_id,actual_mode,fallback_error)
             report.update(snapshot_id=snapshot,mode=actual_mode,fallback_error=fallback_error,
                           source_counts=manifest["counts"],source_manifests=manifests)
+<<<<<<< HEAD
             stage_records(conn, snapshot, records)
             staged = staged_records(conn, snapshot)
             staging_counts = {source: len(rows) for source, rows in staged.items()}
@@ -242,6 +294,10 @@ def load(folder, mode="snapshot", allow_snapshot_fallback=False, timeout=20, att
             report["staging_rows"] = staging_counts
             clean, issues = validate_records(staged)
             record_quality(conn, run_id, issues)
+=======
+            clean, issues = validate_records(records)
+            stage_records(conn,snapshot,run_id,records,issues)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
             text_warnings = sum(bool(row["quality_flags"]) for row in clean["holidays"])
             conn.execute("INSERT INTO audit.quality_result VALUES (%s,'holiday_name_encoding_warnings',%s,'warning')",
                          (run_id,text_warnings))
@@ -287,7 +343,11 @@ def main():
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.StreamHandler(),logging.FileHandler("logs/external_pipeline.log")])
     parser = argparse.ArgumentParser()
+<<<<<<< HEAD
     parser.add_argument("--mode",choices=["snapshot","api"],default="api")
+=======
+    parser.add_argument("--mode",choices=["snapshot","api"],default="snapshot")
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     parser.add_argument("--input",type=Path,default=Path("data/input/external"))
     parser.add_argument("--allow-snapshot-fallback",action="store_true")
     parser.add_argument("--timeout",type=int,default=20)

@@ -18,9 +18,12 @@ CREATE TABLE IF NOT EXISTS staging.external_record (
     attributes jsonb NOT NULL,
     PRIMARY KEY (snapshot_id, source_name, source_row_number)
 );
+<<<<<<< HEAD
 ALTER TABLE staging.external_record
     ADD COLUMN IF NOT EXISTS raw_snapshot_id text REFERENCES audit.source_snapshot,
     ADD COLUMN IF NOT EXISTS raw_record_number integer CHECK (raw_record_number > 0);
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 CREATE TABLE IF NOT EXISTS audit.quarantine_external (
     run_id uuid NOT NULL REFERENCES audit.pipeline_run,
     source_name text NOT NULL,

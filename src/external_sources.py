@@ -1,6 +1,10 @@
 """Ingestion raw dan parser sumber eksternal NHG."""
 
 import csv
+<<<<<<< HEAD
+=======
+import hashlib
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 import io
 import json
 import logging
@@ -10,12 +14,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+<<<<<<< HEAD
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from src.raw_storage import archive_raw, read_raw
 
+=======
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 VERSION = "1.0.0"
 START = date(2015, 7, 1)
 END = date(2017, 8, 31)
@@ -26,13 +37,17 @@ HOLIDAY_COLUMNS = ["holiday_date", "country_code", "holiday_name", "local_name",
                    "is_fixed", "holiday_types", "source_year"]
 DAILY_FIELDS = {"temp_max_c": "temperature_2m_max", "temp_min_c": "temperature_2m_min",
                 "precipitation_mm": "precipitation_sum", "wind_speed_max_kmh": "wind_speed_10m_max"}
+<<<<<<< HEAD
 CSV_SOURCES = (("weather", "open_meteo_weather.csv", WEATHER_COLUMNS),
                ("holidays", "nager_date_holidays_pt.csv", HOLIDAY_COLUMNS))
 INE_SOURCES = ((2015, "ET2015_b.zip"), (2016, "ET_2016.zip"), (2017, "ET_2017.zip"))
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 LOG = logging.getLogger("nhg.external")
 
 
 def persist_raw(source_name, filename, content, run_id, provenance):
+<<<<<<< HEAD
     return archive_raw(source_name, filename, content, {
         "batch_id": str(run_id), "parser_version": VERSION, **provenance,
     })
@@ -53,6 +68,26 @@ def source_snapshot_id(manifest):
 
 def extracted_record(manifest, number, attributes):
     return source_snapshot_id(manifest), number, attributes
+=======
+    checksum = hashlib.sha256(content).hexdigest()
+    folder = Path("data/raw") / source_name / checksum
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / filename
+    if not path.exists():
+        temporary = folder / f"{run_id}.part"
+        temporary.write_bytes(content)
+        temporary.replace(path)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
+        raise ValueError(f"Checksum raw berubah: {path}")
+    manifest = {"source_name": source_name, "sha256": checksum, "byte_size": len(content),
+                "raw_path": str(path), "batch_id": str(run_id), "parser_version": VERSION,
+                "ingested_at": datetime.now(timezone.utc).isoformat(), **provenance}
+    manifest_path = folder / "manifest.json"
+    if not manifest_path.exists():
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    # Per-run metadata is also stored in the bundle, including reuse of an existing raw object.
+    return manifest
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 
 
 def fetch_json(url, run_id, source_name, filename, params=None, timeout=20, attempts=3):
@@ -67,7 +102,11 @@ def fetch_json(url, run_id, source_name, filename, params=None, timeout=20, atte
                     "resolved_url": response.url, "http_status": response.status,
                     "attempt": attempt, "content_type": response.headers.get("Content-Type"),
                 })
+<<<<<<< HEAD
             payload = json.loads(read_external(manifest))
+=======
+            payload = json.loads(content)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
             if isinstance(payload, dict) and payload.get("error"):
                 raise ValueError(f"API mengembalikan error: {payload}")
             return payload, manifest
@@ -78,6 +117,7 @@ def fetch_json(url, run_id, source_name, filename, params=None, timeout=20, atte
             time.sleep(min(2 ** (attempt - 1), 4))
 
 
+<<<<<<< HEAD
 def csv_records(manifest, expected):
     with io.StringIO(read_external(manifest).decode("utf-8-sig"), newline="") as stream:
         reader = csv.DictReader(stream)
@@ -94,6 +134,28 @@ def snapshot_sources(folder, run_id, archived=None):
             source, folder / filename, run_id, "CSV extracted by user")
         manifests.append(manifest)
         records[source] = csv_records(manifest, columns)
+=======
+def csv_records(path, expected):
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != expected:
+            raise ValueError(f"Header {path.name} berbeda dari kontrak.")
+        return list(reader)
+
+
+def snapshot_sources(folder, run_id):
+    manifests = []
+    records = {}
+    for source, filename, columns in [
+        ("weather", "open_meteo_weather.csv", WEATHER_COLUMNS),
+        ("holidays", "nager_date_holidays_pt.csv", HOLIDAY_COLUMNS),
+    ]:
+        path = folder / filename
+        manifest = persist_raw(source, filename, path.read_bytes(), run_id,
+                               {"mode": "snapshot", "original_path": str(path), "format": "CSV extracted by user"})
+        manifests.append(manifest)
+        records[source] = csv_records(Path(manifest["raw_path"]), columns)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     return records, manifests
 
 
@@ -116,15 +178,22 @@ def api_sources(run_id, timeout=20, attempts=3, fetcher=fetch_json):
             if len(daily[field]) != len(daily["time"]):
                 raise ValueError(f"Panjang seri cuaca berbeda: {field}")
         for i, day in enumerate(daily["time"]):
+<<<<<<< HEAD
             records["weather"].append(extracted_record(manifest, i + 1, {"location_name": location, "weather_date": day,
                 "latitude": latitude, "longitude": longitude,
                 **{field: daily[api_field][i] for field, api_field in DAILY_FIELDS.items()}}))
+=======
+            records["weather"].append({"location_name": location, "weather_date": day,
+                "latitude": latitude, "longitude": longitude,
+                **{field: daily[api_field][i] for field, api_field in DAILY_FIELDS.items()}})
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     for year in [2015, 2016, 2017]:
         payload, manifest = fetcher(f"https://date.nager.at/api/v3/PublicHolidays/{year}/PT", run_id,
                                    "holidays_api", f"PT_{year}.json", None, timeout, attempts)
         manifests.append(manifest)
         if not isinstance(payload, list) or not payload:
             raise ValueError(f"Kalender API {year} kosong atau format tidak sesuai.")
+<<<<<<< HEAD
         for number, item in enumerate(payload, 1):
             records["holidays"].append(extracted_record(manifest, number, {"holiday_date": item["date"], "country_code": item["countryCode"],
                 "holiday_name": item["name"], "local_name": item["localName"], "is_global": item["global"],
@@ -141,6 +210,24 @@ def parse_ine(folder, run_id, archived=None):
             source, folder / filename, run_id, "INE ZIP/CSV")
         manifests.append(manifest)
         with zipfile.ZipFile(io.BytesIO(read_external(manifest))) as archive:
+=======
+        for item in payload:
+            records["holidays"].append({"holiday_date": item["date"], "country_code": item["countryCode"],
+                "holiday_name": item["name"], "local_name": item["localName"], "is_global": item["global"],
+                "is_fixed": item.get("fixed"), "holiday_types": item["types"], "source_year": year,
+                "subdivision_codes": item.get("counties")})
+    return records, manifests
+
+
+def parse_ine(folder, run_id):
+    records, manifests = [], []
+    for year, filename in [(2015, "ET2015_b.zip"), (2016, "ET_2016.zip"), (2017, "ET_2017.zip")]:
+        path = folder / filename
+        manifest = persist_raw(f"ine_{year}", filename, path.read_bytes(), run_id,
+                               {"mode": "snapshot", "original_path": str(path), "format": "INE ZIP/CSV"})
+        manifests.append(manifest)
+        with zipfile.ZipFile(manifest["raw_path"]) as archive:
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
             if archive.testzip():
                 raise ValueError(f"CRC arsip INE gagal: {filename}")
             targets = {"q31_5.csv": "guests", "q33_5.csv": "nights"} if year == 2015 else {
@@ -183,12 +270,20 @@ def parse_ine(folder, run_id, archived=None):
                     seen.add(indicator)
                     for month in range(7 if year == 2015 else 1, 9 if year == 2017 else 13):
                         value = Decimal("".join(row[month + 1].split()))
+<<<<<<< HEAD
                         records.append(extracted_record(manifest, line, {"period_start": f"{year}-{month:02d}-01", "indicator": indicator,
+=======
+                        records.append({"period_start": f"{year}-{month:02d}-01", "indicator": indicator,
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
                             "value_thousands": str(value), "observation_value": str(value * 1000),
                             "region_code": "PT", "category": "Total da hotelaria", "source_archive": filename,
                             "source_table": name, "source_section": "HOTELARIA / TOTAL" if year == 2015 else
                                 ("Hóspedes" if indicator == "guests" else "Dormidas") + " / " + label,
+<<<<<<< HEAD
                             "source_row_number": line}))
+=======
+                            "source_row_number": line})
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
                     indicator = None
                     if year == 2015:
                         break

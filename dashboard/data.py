@@ -38,11 +38,20 @@ def check_revision(conn, revision):
 def state():
     with connection() as conn:
         sources = conn.execute("SELECT * FROM mart.dashboard_sources ORDER BY source_name").fetchall()
+<<<<<<< HEAD
         latest = conn.execute("SELECT max(finished_at) AS finished FROM mart.dashboard_runs").fetchone()["finished"]
     if len(sources) != 2:
         raise RuntimeError("Snapshot hotel dan eksternal belum lengkap.")
     revision = "|".join(row["snapshot_id"] for row in sources) + "|" + str(latest)
     return {"sources": sources, "revision": revision}
+=======
+        ml = conn.execute("SELECT run_id,status,selected_experiment,matches_current_sources,config FROM mart.ml_run").fetchone()
+        latest = conn.execute("SELECT max(finished_at) AS finished FROM mart.dashboard_runs").fetchone()["finished"]
+    if len(sources) != 2:
+        raise RuntimeError("Snapshot hotel dan eksternal belum lengkap.")
+    revision = "|".join(row["snapshot_id"] for row in sources) + "|" + str(ml["run_id"] if ml else "") + "|" + str(latest)
+    return {"sources": sources, "ml": ml, "revision": revision}
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 
 
 @st.cache_data(ttl=300, max_entries=3, show_spinner="Membaca data mart…")
@@ -86,6 +95,7 @@ def model_data(run_id):
 
 
 @st.cache_data(ttl=60, max_entries=3, show_spinner=False)
+<<<<<<< HEAD
 def cancellation_benchmark(run_id):
     with connection() as conn:
         available = conn.execute("SELECT to_regclass('mart.cancellation_benchmark') IS NOT NULL AS available").fetchone()
@@ -96,6 +106,8 @@ def cancellation_benchmark(run_id):
 
 
 @st.cache_data(ttl=60, max_entries=3, show_spinner=False)
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 def cancellation_evaluation(run_id):
     with connection() as conn:
         available = conn.execute("SELECT to_regclass('mart.cancellation_evaluation_2017') IS NOT NULL AS available").fetchone()
@@ -174,6 +186,7 @@ def priority(predictions, k, hotels, week=None):
     model = eligible.sort_values(["cohort_week", "probability", "source_row_number"], ascending=[True, False, True]).groupby("cohort_week").head(k)
     lead = eligible.sort_values(["cohort_week", "lead_time", "source_row_number"], ascending=[True, False, True]).groupby("cohort_week").head(k)
     return eligible, model, lead
+<<<<<<< HEAD
 
 def classification_state():
     with connection() as conn:
@@ -182,3 +195,5 @@ def classification_state():
         latest = conn.execute("SELECT status FROM mart.current_classification ORDER BY started_at DESC LIMIT 1").fetchone()
         published = conn.execute("SELECT run_id,finished_at,report FROM mart.current_classification WHERE status='completed'").fetchone()
         return latest, published
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935

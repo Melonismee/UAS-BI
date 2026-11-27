@@ -8,6 +8,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dashboard import views
+<<<<<<< HEAD
 from dashboard.cancellation import show_cancellation
 from dashboard.data import booking_data, filtered, state
 
@@ -16,6 +17,17 @@ SUBTITLES = {
     PAGES[0]: "Bandingkan penjualan kamar dan pembatalan di kedua hotel.",
     PAGES[1]: "Pilih hotel dan periode kedatangan yang ingin dilihat.",
     PAGES[3]: "Temuan utama dari hotel dan periode yang dipilih.",
+=======
+from dashboard.cancellation import cancellation_model, load_cancellation
+from dashboard.data import booking_data, filtered, state
+from dashboard.room_forecast import show_room_forecast
+
+PAGES = ["Ringkasan", "Analisis Bisnis", "Machine Learning", "Proyeksi Penjualan", "Insight & Rekomendasi"]
+SUBTITLES = {
+    PAGES[0]: "Bandingkan penjualan kamar dan pembatalan di kedua hotel.",
+    PAGES[1]: "Pilih hotel dan periode kedatangan yang ingin dilihat.",
+    PAGES[4]: "Temuan utama dari hotel dan periode yang dipilih.",
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 }
 st.set_page_config(page_title="NHG | Analitik Perhotelan", page_icon="NH", layout="wide")
 st.html("""
@@ -138,7 +150,11 @@ def main():
     with st.sidebar:
         st.html('<div class="nhg-brand"><div class="nhg-mark">NH</div>'
                 '<div><strong>Nusantara Hospitality</strong><small>Analitik perhotelan</small></div></div>')
+<<<<<<< HEAD
         start_page = {"ml": 2, "bisnis": 1}.get(st.query_params.get("halaman"), 0)
+=======
+        start_page = {"ml": 2, "bisnis": 1, "proyeksi": 3}.get(st.query_params.get("halaman"), 0)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
         page = st.radio("Navigasi", PAGES, index=start_page, key="page", label_visibility="collapsed")
         st.divider()
         if st.button("Muat ulang data", key="refresh", width="stretch"):
@@ -151,8 +167,17 @@ def main():
                 views.data_status(current)
         st.title("Risiko pembatalan reservasi" if page == PAGES[2] else page)
         if page == PAGES[2]:
+<<<<<<< HEAD
             with st.container(key="ml_panel"):
                 show_cancellation()
+=======
+            registry, experiments, predictions = load_cancellation(current)
+            with st.container(key="ml_panel"):
+                cancellation_model(registry, experiments, predictions)
+            return
+        if page == PAGES[3]:
+            show_room_forecast(current["revision"])
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
             return
         st.caption(SUBTITLES[page])
         data = booking_data(current["revision"])

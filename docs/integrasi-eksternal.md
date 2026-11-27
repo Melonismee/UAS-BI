@@ -6,6 +6,7 @@ Snapshot hotel tetap memiliki identitas tersendiri. Setiap baris mart konteks me
 ## Menjalankan
 
 ```powershell
+<<<<<<< HEAD
 .\scripts\setup-minio.ps1
 .\scripts\setup-external.ps1
 .\scripts\compose.ps1 build minio pipeline
@@ -26,13 +27,25 @@ Setiap objek diperiksa dengan SHA-256 dan ukuran. ID snapshot tetap ditentukan o
 Lokasi objek hasil run baru tercatat sebagai `s3://nhg-raw/...`. Arsip lokal lama tetap tersedia untuk penelusuran riwayat.
 Paket API dan snapshot punya ID yang berbeda. Hasil model dan proyeksi yang terikat ke paket snapshot bisa perlu dipublikasikan ulang setelah beralih ke paket API.
 
+=======
+.\scripts\setup-external.ps1
+.\scripts\compose.ps1 build pipeline
+.\scripts\compose.ps1 run --rm --entrypoint python pipeline -m src.external_pipeline --mode snapshot
+.\scripts\compose.ps1 run --rm --entrypoint python pipeline -m src.external_pipeline --mode api
+.\scripts\compose.ps1 run --rm --entrypoint python pipeline -m src.validate_external
+```
+
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 Mode snapshot membaca lima berkas pengguna dari `data/input/external`, mengarsipkannya di raw zone,
 dan mengekstrak 1.586 observasi cuaca, 51 entri libur, dan 52 nilai INE.
 Mode API mengambil dua lokasi Open-Meteo serta kalender Portugal 2015, 2016, dan 2017.
 ZIP INE tetap berasal dari pengguna pada kedua mode.
 Setiap mode yang berhasil menjadi paket eksternal aktif. Mode terakhir yang berhasil menentukan isi mart.
 Pengujian penerimaan mengembalikan mode snapshot pengguna sebagai acuan akhir yang dapat diulang.
+<<<<<<< HEAD
 Jalankan `compose.ps1 run --rm --entrypoint python pipeline -m src.validate_external` untuk pengujian itu.
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 
 ```powershell
 .\scripts\compose.ps1 run --rm --entrypoint python pipeline -m src.external_pipeline --mode api --allow-snapshot-fallback
@@ -54,6 +67,7 @@ Snapshot identik menghasilkan `no_op`; `--reprocess` membangun ulang versi terse
   Metadata subdivisions dari API dipertahankan. Tujuh entri regional dalam periode kedatangan belum dipetakan ke hotel.
 - `dwh.fact_tourism` memiliki grain paket versi, indikator, bulan, wilayah PT dan kategori Total da hotelaria.
   Nilai sumber dalam ribuan dipertahankan bersama nilai setelah pengali 1.000.
+<<<<<<< HEAD
 - MinIO menyimpan CSV, ZIP, dan JSON asli. Pipeline memeriksa ukuran dan checksum sebelum membacanya.
 - PostgreSQL menerima hasil pembacaan sebelum validasi bisnis. `staging.booking` menyimpan satu baris per reservasi dengan
   atribut teks, `snapshot_id`, dan nomor baris. `staging.external_record` menyimpan observasi cuaca, kalender, dan INE.
@@ -61,6 +75,10 @@ Snapshot identik menghasilkan `no_op`; `--reprocess` membangun ulang versi terse
   observasi di sumber. Untuk INE, nama tabel dalam ZIP tersimpan di atribut `source_table`.
 - Transformasi membaca baris dari staging. Data yang lolos masuk ke `curated.booking` atau `curated.external_record`,
   sementara baris bermasalah masuk ke tabel audit. Run Airflow mencatat jumlah baris staging di laporan verifikasi.
+=======
+- `staging.external_record` menyimpan hasil pembacaan sumber. `curated.external_record` menyimpan bentuk tervalidasi.
+  Sumber asli tetap tersedia di raw zone.
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 - `audit.external_bundle`, `audit.source_snapshot`, `audit.pipeline_run` dan manifest mencatat hubungan sumber hingga mart.
   Source snapshot memiliki checksum dan ukuran yang cocok dengan berkas raw yang dirujuk.
 

@@ -2,10 +2,17 @@
 
 import argparse
 import hashlib
+<<<<<<< HEAD
 import io
 import json
 import logging
 import math
+=======
+import json
+import logging
+import math
+import shutil
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 import time
 import uuid
 from datetime import datetime, timezone
@@ -16,8 +23,11 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+<<<<<<< HEAD
 from src.raw_storage import archive_raw, read_raw
 
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 PARSER_VERSION = "1.0.0"
 CANONICAL_SHA256 = "7c2ae42a7353905ea136e5c2287f17c92c5435826598bfbb8491c6f0c7b1fc06"
 CANONICAL_COUNTS = {
@@ -56,6 +66,7 @@ def file_hash(path):
     return digest.hexdigest()
 
 
+<<<<<<< HEAD
 def archive(source, run_id=None):
     return archive_raw("hotel", "hotel.csv", source.read_bytes(), {
         "source_path": str(source),
@@ -79,6 +90,43 @@ def read_booking(path):
 
 
 def transform(raw):
+=======
+def archive(source):
+    checksum = file_hash(source)
+    folder = Path("data/raw/hotel") / checksum
+    folder.mkdir(parents=True, exist_ok=True)
+    raw_path = folder / "hotel.csv"
+    if not raw_path.exists():
+        temporary = folder / f"{uuid.uuid4()}.part"
+        try:
+            shutil.copyfile(source, temporary)
+            if file_hash(temporary) != checksum:
+                raise ValueError("Sumber berubah ketika disalin. Ulangi ingestion.")
+            temporary.replace(raw_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if file_hash(raw_path) != checksum:
+        raise ValueError("Checksum raw tidak cocok. Arsip perlu diperiksa.")
+    manifest = {
+        "source_name": "hotel", "source_path": str(source), "sha256": checksum,
+        "byte_size": raw_path.stat().st_size, "raw_path": str(raw_path),
+        "ingested_at": datetime.now(timezone.utc).isoformat(),
+        "parser_version": PARSER_VERSION,
+        "source_row_number": "1-based data record, excluding header",
+    }
+    manifest_path = folder / "manifest.json"
+    if not manifest_path.exists():
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return raw_path, manifest
+
+
+def transform(path):
+    raw = pd.read_csv(path, dtype=str, keep_default_na=False)
+    if list(raw.columns) != EXPECTED_COLUMNS:
+        raise ValueError("Struktur hotel.csv berubah: header harus tepat 32 kolom sesuai kontrak.")
+    if raw.empty:
+        raise ValueError("Sumber tidak memiliki reservasi.")
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     data = raw.replace({"": None, "NULL": None, "NA": None}).copy()
     errors = [[] for _ in range(len(data))]
     flags = [[] for _ in range(len(data))]
@@ -151,6 +199,7 @@ def copy_rows(conn, table, columns, records):
             stream.write_row(record)
 
 
+<<<<<<< HEAD
 def stage_booking(conn, snapshot, raw):
     with conn.transaction():
         conn.execute("DELETE FROM staging.booking WHERE snapshot_id = %s", (snapshot,))
@@ -168,6 +217,13 @@ def staged_booking(conn, snapshot):
 
 def record_quality(conn, snapshot, run_id, bad, checks):
     with conn.transaction():
+=======
+def stage(conn, snapshot, run_id, all_rows, bad, checks):
+    with conn.transaction():
+        conn.execute("DELETE FROM staging.booking WHERE snapshot_id = %s", (snapshot,))
+        copy_rows(conn, "staging.booking", ["snapshot_id", "source_row_number", "attributes"],
+                  ((snapshot, int(r.source_row_number), Jsonb(r.attributes)) for r in all_rows.itertuples()))
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
         copy_rows(conn, "audit.quarantine_booking", ["run_id", "snapshot_id", "source_row_number", "reasons", "attributes"],
                   ((run_id, snapshot, int(r.source_row_number), r.errors, Jsonb(r.attributes)) for r in bad.itertuples()))
         copy_rows(conn, "audit.quality_result", ["run_id", "check_name", "issue_count", "severity"],
@@ -297,7 +353,11 @@ def write_report(report):
     print(serialized)
 
 
+<<<<<<< HEAD
 def load(source, fail_before_publish=False, reprocess=False, *, archived=None):
+=======
+def load(source, fail_before_publish=False, reprocess=False):
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     started = time.perf_counter()
     run_id = uuid.uuid4()
     report = {"run_id": str(run_id), "source": str(source), "parser_version": PARSER_VERSION}
@@ -306,6 +366,7 @@ def load(source, fail_before_publish=False, reprocess=False, *, archived=None):
             raise RuntimeError("Run hotel lain sedang berjalan. Coba kembali setelah selesai.")
         conn.execute("INSERT INTO audit.pipeline_run (run_id, source_name, status) VALUES (%s,'hotel','running')", (run_id,))
         try:
+<<<<<<< HEAD
             manifest = archived if archived is not None else archive(source, run_id)
             snapshot = "hotel_" + manifest["sha256"]
             report["snapshot_id"] = snapshot
@@ -342,6 +403,28 @@ def load(source, fail_before_publish=False, reprocess=False, *, archived=None):
                 del raw
                 all_rows, good, bad, checks = transform(staged)
                 record_quality(conn, snapshot, run_id, bad, checks)
+=======
+            raw_path, manifest = archive(source)
+            snapshot = "hotel_" + manifest["sha256"]
+            report["snapshot_id"] = snapshot
+            conn.execute("""
+                INSERT INTO audit.source_snapshot (snapshot_id,source_name,sha256,byte_size,raw_path,parser_version)
+                VALUES (%s,'hotel',%s,%s,%s,%s) ON CONFLICT DO NOTHING
+            """, (snapshot, manifest["sha256"], manifest["byte_size"], str(raw_path), PARSER_VERSION))
+            conn.execute("UPDATE audit.pipeline_run SET snapshot_id=%s WHERE run_id=%s", (snapshot, run_id))
+            active = conn.execute("SELECT snapshot_id FROM audit.active_snapshot WHERE source_name='hotel'").fetchone()
+            if active and active["snapshot_id"] == snapshot and not fail_before_publish and not reprocess:
+                report.update(status="no_op", controls=mart_controls(conn))
+                row_count = report["controls"]["reservations"]
+                conn.execute("""
+                    UPDATE audit.pipeline_run SET input_rows=(SELECT count(*) FROM staging.booking WHERE snapshot_id=%s),
+                    accepted_rows=%s, quarantined_rows=(SELECT count(*) FROM staging.booking WHERE snapshot_id=%s)-%s
+                    WHERE run_id=%s
+                """, (snapshot, row_count, snapshot, row_count, run_id))
+            else:
+                all_rows, good, bad, checks = transform(raw_path)
+                stage(conn, snapshot, run_id, all_rows, bad, checks)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
                 conn.execute("UPDATE audit.pipeline_run SET input_rows=%s,accepted_rows=%s,quarantined_rows=%s WHERE run_id=%s",
                              (len(all_rows), len(good), len(bad), run_id))
                 if len(good) == 0:
@@ -374,18 +457,30 @@ def load(source, fail_before_publish=False, reprocess=False, *, archived=None):
             raise
 
 
+<<<<<<< HEAD
 def verify(source, *, archived=None):
     _, good, bad, _ = transform(read_booking(archived_booking(archived) if archived is not None else source))
     checksum = archived["sha256"] if archived is not None else file_hash(source)
+=======
+def verify(source):
+    _, good, bad, _ = transform(source)
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     with connect() as conn:
         controls = mart_controls(conn)
         expected = source_controls(good)
         monthly = conn.execute("SELECT sum(reservations) AS n FROM mart.booking_monthly").fetchone()["n"]
         active = conn.execute("SELECT snapshot_id FROM audit.active_snapshot WHERE source_name='hotel'").fetchone()
+<<<<<<< HEAD
         correct_snapshot = active and active["snapshot_id"] == "hotel_" + checksum
         if controls != expected or monthly != len(good) or not correct_snapshot:
             raise ValueError("Verifikasi source, mart, agregasi bulanan atau snapshot gagal.")
         if checksum == CANONICAL_SHA256:
+=======
+        correct_snapshot = active and active["snapshot_id"] == "hotel_" + file_hash(source)
+        if controls != expected or monthly != len(good) or not correct_snapshot:
+            raise ValueError("Verifikasi source, mart, agregasi bulanan atau snapshot gagal.")
+        if file_hash(source) == CANONICAL_SHA256:
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
             if any(controls[key] != value for key, value in CANONICAL_COUNTS.items()):
                 raise ValueError("Angka kontrol tetap sumber hotel asli tidak cocok.")
         print(json.dumps({"status": "verified", "controls": controls, "quarantined_rows": len(bad),

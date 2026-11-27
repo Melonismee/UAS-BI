@@ -6,6 +6,9 @@ RUN python -m venv /opt/airflow/nhg-venv \
 COPY --chown=airflow:root src /app/src
 COPY --chown=airflow:root sql /app/sql
 COPY --chown=airflow:root dags /opt/airflow/dags
+<<<<<<< HEAD
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 USER airflow
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935

@@ -1,11 +1,14 @@
 name: nhg
 
+<<<<<<< HEAD
 x-minio-client: &minio-client
   NHG_MINIO_ENDPOINT: minio:9000
   NHG_MINIO_BUCKET: nhg-raw
   NHG_MINIO_ACCESS_KEY: nhg-ingestion
   NHG_MINIO_SECRET_KEY: ${NHG_MINIO_PIPELINE_PASSWORD:-}
 
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 x-airflow-common: &airflow-common
   profiles: ["airflow"]
   build:
@@ -14,7 +17,10 @@ x-airflow-common: &airflow-common
   image: nhg-airflow:local
   user: "50000:0"
   environment:
+<<<<<<< HEAD
     <<: *minio-client
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__PARALLELISM: "2"
     AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "2"
@@ -50,6 +56,7 @@ x-airflow-common: &airflow-common
     - ./models:/app/models
 
 services:
+<<<<<<< HEAD
   minio:
     image: nhg-minio:local
     build:
@@ -75,6 +82,8 @@ services:
       minio:
         condition: service_started
 
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
   dashboard:
     profiles: ["dashboard"]
     build:
@@ -96,7 +105,11 @@ services:
       - ./dashboard/.streamlit:/app/.streamlit:ro
       - ./outputs:/app/outputs
     ports:
+<<<<<<< HEAD
       - "127.0.0.1:${NHG_DASHBOARD_PORT:-8502}:8501"
+=======
+      - "127.0.0.1:${NHG_DASHBOARD_PORT:-8501}:8501"
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     mem_limit: 1024m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=5)"]
@@ -137,7 +150,10 @@ services:
     build: .
     image: nhg-pipeline:local
     environment:
+<<<<<<< HEAD
       <<: *minio-client
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
       PGHOST: postgres
       PGPORT: "5432"
       PGDATABASE: nhg
@@ -146,8 +162,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+<<<<<<< HEAD
       minio-init:
         condition: service_completed_successfully
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
@@ -224,8 +243,11 @@ services:
     depends_on:
       airflow-api-server:
         condition: service_healthy
+<<<<<<< HEAD
       minio-init:
         condition: service_completed_successfully
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 
   airflow-dag-processor:
     <<: *airflow-common
@@ -238,4 +260,7 @@ services:
 
 volumes:
   nhg_postgres:
+<<<<<<< HEAD
   nhg_minio:
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935

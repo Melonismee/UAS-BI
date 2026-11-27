@@ -14,7 +14,11 @@ from sklearn.metrics import average_precision_score
 
 from src.booking_pipeline import copy_rows
 from src.ml_experiments import (
+<<<<<<< HEAD
     CAT, SEED, SPLIT_CONFIG, connect, f1_threshold, feature_columns, file_hash, metrics, quota_metrics, split_data,
+=======
+    CAT, SEED, SPLIT_CONFIG, connect, feature_columns, file_hash, metrics, quota_metrics, split_data,
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 )
 from src.ml_external_features import INE, INE_LAG, RAIN, WEATHER_LAG, load_experiment_data, reference_scores
 from src.ml_priority import K, evaluate, export_phone_list, phone_list, validation_periods
@@ -30,6 +34,19 @@ DEPTHS = (4, 6, 8)
 TREE_COUNTS = (180, 450)
 
 
+<<<<<<< HEAD
+=======
+def f1_threshold(target, scores):
+    # Compare every distinct cut point, keeping ties in the same class.
+    order = np.argsort(-scores)
+    scores = scores[order]
+    labels = np.asarray(target)[order]
+    ends = np.r_[np.flatnonzero(np.diff(scores)), len(scores) - 1]
+    f1 = 2 * np.cumsum(labels)[ends] / (ends + 1 + labels.sum())
+    return float(scores[ends[np.argmax(f1)]])
+
+
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 def model_input(data, features):
     inputs = data[features].copy()
     inputs[CAT] = inputs[CAT].fillna("Unknown").astype(str)

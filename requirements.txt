@@ -8,7 +8,11 @@ tzdata==2026.6
 scikit-learn==1.5.2
 scipy==1.14.1
 joblib==1.4.2
+<<<<<<< HEAD
 minio==7.2.18
 threadpoolctl==3.5.0
 lightgbm==4.6.0
 catboost==1.2.8
+=======
+threadpoolctl==3.5.0
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935

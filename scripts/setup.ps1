@@ -29,5 +29,8 @@ if (Test-Path -LiteralPath $destination) {
     Copy-Item -LiteralPath $HotelSource -Destination $destination
 }
 Write-Output 'Folder, konfigurasi lokal, dan salinan input hotel siap.'
+<<<<<<< HEAD
 & "$PSScriptRoot\setup-minio.ps1"
+=======
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 Get-FileHash -LiteralPath $destination -Algorithm SHA256 | Select-Object Algorithm, Hash

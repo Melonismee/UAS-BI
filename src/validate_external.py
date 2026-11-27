@@ -11,10 +11,16 @@ from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
 
+<<<<<<< HEAD
 from src.booking_pipeline import connect, mart_controls
 from src.external_pipeline import controls, load
 from src.external_sources import fetch_json
 from src.raw_storage import read_raw
+=======
+from src.booking_pipeline import connect, file_hash, mart_controls
+from src.external_pipeline import controls, load
+from src.external_sources import fetch_json
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 
 
 def quiet_load(*args, **kwargs):
@@ -144,7 +150,12 @@ def main():
 
     with connect() as conn:
         active = conn.execute("SELECT raw_path,sha256,byte_size FROM audit.source_snapshot WHERE snapshot_id=%s",(before["active"],)).fetchone()
+<<<<<<< HEAD
         read_raw(active["raw_path"], active["sha256"], active["byte_size"])
+=======
+        if file_hash(Path(active["raw_path"])) != active["sha256"] or Path(active["raw_path"]).stat().st_size != active["byte_size"]:
+            raise AssertionError("Identitas raw bundle tidak cocok.")
+>>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
     results.append({"check":"active_bundle_checksum_and_size","status":"pass"})
     report = {"verified_at":datetime.now(timezone.utc).isoformat(),"checks":results,"final_state":state()}
     Path("outputs/validation_external.json").write_text(json.dumps(report,indent=2,default=str),encoding="utf-8")
