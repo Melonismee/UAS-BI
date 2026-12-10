@@ -49,6 +49,7 @@ def show_benchmark(report):
     results = report["results"]
     start, end = (date.fromisoformat(value).strftime("%d/%m/%Y") for value in report["test_booking_dates"])
     st.caption(f'Periode pemesanan pada data uji · {start}–{end} · {number(report["splits"]["test"]["rows"])} pesanan')
+    st.subheader(f'Pengujian seluruh {number(report["splits"]["test"]["rows"])} pesanan')
     chosen = st.selectbox("Lihat hasil model", list(MODELS), format_func=MODELS.get, key="benchmark_model")
     setting = DISPLAY_SETTING[chosen]
     result = results[chosen][setting]
@@ -60,7 +61,7 @@ def show_benchmark(report):
            ("F1", f'{number(metrics["f1"] * 100, 2)}%', "Ringkasan precision dan recall batal")])
 
     left, right = st.columns(2)
-    with left.container(border=True):
+    with left.container(border=True, key="panel_model_chart"):
         st.subheader("Perbandingan tiga model")
         metric = st.selectbox("Metrik uji", list(METRICS), index=3, key="benchmark_metric")
         key = METRICS[metric]
@@ -70,23 +71,31 @@ def show_benchmark(report):
         fig = px.bar(comparison, x=metric, y="Model", orientation="h", text=labels, labels={"Model": ""})
         fig.update_traces(marker_color=[COLORS[name] for name in comparison["Model"]],
                           textposition="outside", cliponaxis=False)
+        fig.update_layout(bargap=.35)
         fig.update_xaxes(range=[0, 1.10], tickformat=".2f" if key == "roc_auc" else ".0%")
         plot(fig, "benchmark_chart", 235)
         st.caption("Random Forest memakai setelan acuan. LightGBM dan CatBoost memakai setelan hasil validasi.")
-    with right.container(border=True):
+    with right.container(border=True, key="panel_model_outcomes"):
         st.subheader("Prediksi dan hasil sebenarnya")
         st.caption(f"{MODELS[chosen]} · {setting_label(chosen, setting)}")
         outcome_matrix(metrics)
 
-    st.subheader("Hasil semua variasi")
-    comparison = comparison_rows(report)
-    formats = {key: st.column_config.NumberColumn(format="%.4f") for key in ("AUC latih", "AUC validasi", "AUC uji")}
-    formats.update({key: st.column_config.NumberColumn(format="%.2f%%") for key in METRICS if key != "ROC-AUC"})
-    st.dataframe(comparison, hide_index=True, width="stretch", column_config=formats)
-    winner = report["selected_before_test"]
-    st.caption(f'{MODELS[chosen]} memasukkan {number(quota["cancellations_detected"])} pembatalan dalam '
-               f'{number(quota["reviewed"])} pesanan yang diprioritaskan. {MODELS[winner]} terpilih saat validasi 2016.')
-    download(comparison, "Unduh hasil pengujian", "nhg_evaluasi_pembatalan_2017.csv", "benchmark_csv")
+    with st.container(border=True, key="panel_model_results"):
+        st.subheader("Perbandingan hasil uji")
+        comparison = comparison_rows(report)
+        formats = {key: st.column_config.NumberColumn(format="%.4f") for key in ("AUC latih", "AUC validasi", "AUC uji")}
+        formats.update({key: st.column_config.NumberColumn(format="%.2f%%") for key in METRICS if key != "ROC-AUC"})
+        primary = comparison[comparison.apply(lambda row: row["Setelan"] == (setting_label("rf","original") if row["Model"] == MODELS["rf"] else LABELS["validation_f1"]), axis=1)]
+        summary_formats = {**formats, "F1": st.column_config.ProgressColumn(
+            "F1", min_value=0, max_value=100, format="%.2f%%"
+        )}
+        st.dataframe(primary[["Model","Akurasi","Precision batal","Recall batal","F1","AUC uji"]], hide_index=True, width="stretch", column_config=summary_formats)
+        with st.expander("Semua setelan model"):
+            st.dataframe(comparison, hide_index=True, width="stretch", column_config=formats)
+        winner = report["selected_before_test"]
+        st.caption(f'{MODELS[chosen]} memasukkan {number(quota["cancellations_detected"])} pembatalan dalam '
+                   f'{number(quota["reviewed"])} pesanan yang diprioritaskan. {MODELS[winner]} terpilih saat validasi 2016.')
+        download(comparison, "Unduh hasil pengujian", "nhg_evaluasi_pembatalan_2017.csv", "benchmark_csv")
 
 
 def show_priorities(report):
@@ -98,6 +107,7 @@ def show_priorities(report):
     priorities = {code: result["weekly"][week] if week else result["priority"] for code, result in results.items()}
     reference = priorities["rf"]
     reviewed = reference["model"]["reviewed"]
+    st.subheader(f"Simulasi prioritas pada {number(reviewed)} pesanan")
     cap = reference["quota_per_week"]
     st.caption(f"Simulasi historis pada kedua hotel · Maksimal {cap} pesanan per minggu. Hanya pesanan yang masih aktif "
                "dan belum tiba saat ditinjau yang masuk peringkat.")
@@ -108,7 +118,7 @@ def show_priorities(report):
            ("Ditinjau per model", number(reviewed), "Setiap model mendapat kuota yang sama"),
            ("Pembatalan dalam daftar Random Forest", number(reference["model"]["cancellations_detected"]),
             f'{percentage(reference["model"]["precision_at_k"])} dari pesanan yang ditinjau')])
-    with st.container(border=True):
+    with st.container(border=True, key="panel_model_priority"):
         st.subheader("Pembatalan yang masuk daftar")
         counts = pd.DataFrame([{"Model": MODELS[code], "Pesanan batal": priority["model"]["cancellations_detected"]}
                                for code, priority in priorities.items()])
