@@ -14,7 +14,8 @@ SELECT b.snapshot_id,b.source_row_number,b.hotel_name,b.market_segment_name,
        coalesce(nullif(b.source_attributes->>'customer_type',''),'Unknown') AS customer_type,
        prior_weather.precipitation_mm AS lead_weather_mm,
        CASE WHEN b.reservation_status='Check-Out' AND b.adr>=0
-            THEN b.adr*b.total_nights END AS room_value_proxy
+            THEN b.adr*b.total_nights END AS room_value_proxy,
+       b.adults + coalesce(b.children,0) + b.babies AS total_guests
 FROM mart.booking_detail b
 JOIN dwh.dim_room_type room ON room.room_type_key=b.reserved_room_type_key
 LEFT JOIN holidays h ON h.holiday_date=b.arrival_date

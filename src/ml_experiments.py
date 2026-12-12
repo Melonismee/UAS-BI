@@ -61,7 +61,6 @@ GRID = {
 }
 
 
-<<<<<<< HEAD
 def f1_threshold(target, probability):
     order = np.argsort(-probability)
     sorted_scores = probability[order]
@@ -71,8 +70,6 @@ def f1_threshold(target, probability):
     return float(sorted_scores[ends[np.argmax(f1)]])
 
 
-=======
->>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 def best_threshold(target, probability):
     order = np.argsort(-probability)
     scores = probability[order]

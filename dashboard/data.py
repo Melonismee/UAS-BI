@@ -1,7 +1,9 @@
 """Read-only PostgreSQL mart access and shared analytical definitions."""
 
+import json
 import os
 from contextlib import contextmanager
+from pathlib import Path
 
 import pandas as pd
 import psycopg
@@ -38,20 +40,11 @@ def check_revision(conn, revision):
 def state():
     with connection() as conn:
         sources = conn.execute("SELECT * FROM mart.dashboard_sources ORDER BY source_name").fetchall()
-<<<<<<< HEAD
         latest = conn.execute("SELECT max(finished_at) AS finished FROM mart.dashboard_runs").fetchone()["finished"]
     if len(sources) != 2:
         raise RuntimeError("Snapshot hotel dan eksternal belum lengkap.")
     revision = "|".join(row["snapshot_id"] for row in sources) + "|" + str(latest)
     return {"sources": sources, "revision": revision}
-=======
-        ml = conn.execute("SELECT run_id,status,selected_experiment,matches_current_sources,config FROM mart.ml_run").fetchone()
-        latest = conn.execute("SELECT max(finished_at) AS finished FROM mart.dashboard_runs").fetchone()["finished"]
-    if len(sources) != 2:
-        raise RuntimeError("Snapshot hotel dan eksternal belum lengkap.")
-    revision = "|".join(row["snapshot_id"] for row in sources) + "|" + str(ml["run_id"] if ml else "") + "|" + str(latest)
-    return {"sources": sources, "ml": ml, "revision": revision}
->>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 
 
 @st.cache_data(ttl=300, max_entries=3, show_spinner="Membaca data mart…")
@@ -72,9 +65,33 @@ def market_data(revision):
     with connection() as conn:
         data = frame(conn, "SELECT * FROM mart.tourism_monthly ORDER BY market_month,indicator_code")
         check_revision(conn, revision)
+    if data.empty:
+        data = data.reindex(columns=["market_month", "indicator_code", "observation_value"])
     data["market_month"] = pd.to_datetime(data.market_month)
     data["observation_value"] = pd.to_numeric(data.observation_value)
     return data
+
+
+@st.cache_data(ttl=300, max_entries=3, show_spinner=False)
+def regional_stays(revision):
+    with connection() as conn:
+        rows = conn.execute("""
+            SELECT source_year,region_name,nights_per_guest FROM mart.ine_regional_stay_annual
+            ORDER BY source_year,region_name
+        """).fetchall()
+        check_revision(conn, revision)
+    return pd.DataFrame(rows, columns=["source_year", "region_name", "nights_per_guest"])
+
+
+@st.cache_data(ttl=300, max_entries=3, show_spinner=False)
+def national_holiday_dates(revision):
+    with connection() as conn:
+        dates = conn.execute("""
+            SELECT DISTINCT holiday_date FROM mart.external_holidays
+            WHERE country_code = 'PT' AND is_global AND 'Public' = ANY(holiday_types)
+        """).fetchall()
+        check_revision(conn, revision)
+    return pd.DatetimeIndex([row["holiday_date"] for row in dates])
 
 
 @st.cache_data(ttl=300, max_entries=3, show_spinner=False)
@@ -95,7 +112,6 @@ def model_data(run_id):
 
 
 @st.cache_data(ttl=60, max_entries=3, show_spinner=False)
-<<<<<<< HEAD
 def cancellation_benchmark(run_id):
     with connection() as conn:
         available = conn.execute("SELECT to_regclass('mart.cancellation_benchmark') IS NOT NULL AS available").fetchone()
@@ -106,8 +122,6 @@ def cancellation_benchmark(run_id):
 
 
 @st.cache_data(ttl=60, max_entries=3, show_spinner=False)
-=======
->>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 def cancellation_evaluation(run_id):
     with connection() as conn:
         available = conn.execute("SELECT to_regclass('mart.cancellation_evaluation_2017') IS NOT NULL AS available").fetchone()
@@ -151,6 +165,29 @@ def quality_data(revision):
                 frame(conn, "SELECT * FROM mart.dashboard_runs ORDER BY started_at DESC LIMIT 12"))
 
 
+def recovery_status():
+    folder = Path(__file__).resolve().parents[1] / "outputs"
+    reports = []
+    for filename, date_key in (
+        ("latest_disaster_backup.json", "created_at"),
+        ("validation_disaster_recovery.json", "verified_at"),
+    ):
+        try:
+            report = json.loads((folder / filename).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report = {}
+        if not isinstance(report, dict):
+            report = {}
+        timestamp = report.get(date_key)
+        date = pd.to_datetime(timestamp, utc=True, errors="coerce") if isinstance(timestamp, str) else pd.NaT
+        if pd.notna(date):
+            report[date_key] = date.tz_convert("Asia/Singapore")
+            reports.append(report)
+        else:
+            reports.append(None)
+    return tuple(reports)
+
+
 def filtered(data, start, end, hotels, segments, channels):
     return data[(data.arrival_date >= pd.Timestamp(start)) & (data.arrival_date <= pd.Timestamp(end))
                 & data.hotel_name.isin(hotels) & data.market_segment_name.isin(segments)
@@ -186,7 +223,6 @@ def priority(predictions, k, hotels, week=None):
     model = eligible.sort_values(["cohort_week", "probability", "source_row_number"], ascending=[True, False, True]).groupby("cohort_week").head(k)
     lead = eligible.sort_values(["cohort_week", "lead_time", "source_row_number"], ascending=[True, False, True]).groupby("cohort_week").head(k)
     return eligible, model, lead
-<<<<<<< HEAD
 
 def classification_state():
     with connection() as conn:
@@ -195,5 +231,44 @@ def classification_state():
         latest = conn.execute("SELECT status FROM mart.current_classification ORDER BY started_at DESC LIMIT 1").fetchone()
         published = conn.execute("SELECT run_id,finished_at,report FROM mart.current_classification WHERE status='completed'").fetchone()
         return latest, published
-=======
->>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
+
+
+def historical_catboost_by_hotel():
+    with connection() as conn:
+        return conn.execute("SELECT finished_at,hotels FROM mart.historical_catboost_by_hotel").fetchone()
+
+
+def booking_model_evaluation():
+    with connection() as conn:
+        return conn.execute("SELECT finished_at,report FROM mart.latest_historical_booking_evaluation").fetchone()
+
+
+def kaggle_replica_report():
+    folder = Path(__file__).resolve().parents[1] / "outputs" / "ml_kaggle_nitesh_replica"
+    for path in sorted(folder.glob("*/report.json"), reverse=True):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(report, dict) and "split" in report and "results" in report:
+            return report
+    return None
+
+
+@st.cache_data(ttl=60, max_entries=16, show_spinner=False)
+def daily_risk(run_id, day, hotel):
+    with connection() as conn:
+        if not conn.execute("SELECT to_regclass('mart.rf_booking_risk') AS name").fetchone()["name"]:
+            return None
+        if not conn.execute("SELECT 1 FROM mart.rf_booking_risk WHERE run_id=%s LIMIT 1",(run_id,)).fetchone():
+            return None
+        rows = conn.execute("""
+            SELECT source_row_number, probability, at_risk, hotel_name,
+                   market_segment_name AS segmen, arrival_date, total_nights
+            FROM mart.rf_booking_risk
+            WHERE run_id=%s AND booking_date_estimated<=%s AND status_date>%s AND arrival_date>%s
+              AND (%s='Kedua hotel' OR hotel_name=%s)
+            ORDER BY probability DESC, arrival_date, source_row_number
+        """, (run_id, day, day, day, hotel, hotel)).fetchall()
+        return pd.DataFrame(rows, columns=["source_row_number", "probability", "at_risk", "hotel_name",
+                                           "segmen", "arrival_date", "total_nights"])

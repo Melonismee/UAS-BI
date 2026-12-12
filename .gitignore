@@ -11,3 +11,4 @@ tmp/
 backups/*
 config/airflow/passwords.json
 dokument/*
+dashboardbefore/*

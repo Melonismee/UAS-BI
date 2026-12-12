@@ -5,7 +5,9 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from src.booking_pipeline import connect
+import joblib
+import pandas as pd
+from src.booking_pipeline import connect, copy_rows
 from src.ml_algorithm_benchmark import train_benchmark
 from src.ml_balanced_optimization import REFERENCE
 from src.ml_experiments import feature_columns, fetch_data
@@ -22,11 +24,26 @@ def active(conn, lock=False):
     return {row["source_name"]: row["snapshot_id"] for row in rows}
 
 
+def publish_scores(conn, run_id, report):
+    start, end = report["test_booking_dates"]
+    rows = conn.execute("""SELECT * FROM mart.booking_scoring_features
+        WHERE booking_date_estimated<=%s AND arrival_date>%s AND status_date>%s
+        ORDER BY source_row_number""", (end,start,start)).fetchall()
+    data = add_booking_features(pd.DataFrame(rows))
+    artifact = joblib.load(Path(report["artifact_directory"]) / "rf.joblib")
+    if artifact["features"] != report["features"] or data.source_row_number.duplicated().any():
+        raise ValueError("Identitas reservasi atau fitur model tidak sesuai.")
+    probability = artifact["model"].predict_proba(data[report["features"]])[:,1]
+    threshold = report["models"]["rf"]["thresholds"]["original"]
+    copy_rows(conn, "analytics.rf_booking_score", ["run_id","source_row_number","probability","at_risk"],
+              ((run_id,int(row),float(score),bool(score>=threshold)) for row,score in zip(data.source_row_number,probability,strict=True)))
+
+
 def run(expected):
     with connect() as conn:
         # A session lock is released even if Airflow terminates the process.
         conn.execute("SELECT pg_advisory_lock(84102717)")
-        if not conn.execute("SELECT to_regclass('mart.booking_ml_features') AS view").fetchone()["view"]:
+        if not conn.execute("SELECT to_regclass('mart.booking_scoring_features') AS view").fetchone()["view"]:
             conn.execute(Path("sql/003_ml.sql").read_text(encoding="utf-8"))
         conn.execute(Path("sql/008_classification.sql").read_text(encoding="utf-8"))
         conn.execute("""UPDATE analytics.classification_run SET status='failed',finished_at=now()
@@ -35,8 +52,10 @@ def run(expected):
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             if active(conn, lock=True) != expected:
                 raise ValueError("Snapshot berubah setelah verifikasi Data Mart.")
-            previous = conn.execute("SELECT run_id FROM mart.current_classification WHERE status='completed'").fetchone()
+            previous = conn.execute("SELECT run_id,report FROM mart.current_classification WHERE status='completed'").fetchone()
             if previous:
+                if not conn.execute("SELECT 1 FROM analytics.rf_booking_score WHERE run_id=%s LIMIT 1",(previous["run_id"],)).fetchone():
+                    publish_scores(conn, previous["run_id"], previous["report"])
                 return {"status":"completed","run_id":str(previous["run_id"]),"reused":True,"snapshots":expected}
             run_id = str(uuid4())
             conn.execute("""INSERT INTO analytics.classification_run
@@ -55,6 +74,7 @@ def run(expected):
             with conn.transaction():
                 if active(conn, lock=True) != expected:
                     raise ValueError("Snapshot berubah saat model dilatih. Publikasi dibatalkan.")
+                publish_scores(conn, run_id, report)
                 conn.execute("""UPDATE analytics.classification_run SET report=%s,status='completed',finished_at=now()
                                 WHERE run_id=%s""",(Jsonb(report),run_id))
                 if os.environ.get("NHG_SIMULATE_ML_RETRY")=="true" and os.environ.get("NHG_TASK_TRY_NUMBER")=="1":

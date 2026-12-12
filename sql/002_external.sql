@@ -18,12 +18,9 @@ CREATE TABLE IF NOT EXISTS staging.external_record (
     attributes jsonb NOT NULL,
     PRIMARY KEY (snapshot_id, source_name, source_row_number)
 );
-<<<<<<< HEAD
 ALTER TABLE staging.external_record
     ADD COLUMN IF NOT EXISTS raw_snapshot_id text REFERENCES audit.source_snapshot,
     ADD COLUMN IF NOT EXISTS raw_record_number integer CHECK (raw_record_number > 0);
-=======
->>>>>>> 03665915307e5d3cd7a208eac302cda8ce7ac935
 CREATE TABLE IF NOT EXISTS audit.quarantine_external (
     run_id uuid NOT NULL REFERENCES audit.pipeline_run,
     source_name text NOT NULL,
@@ -122,6 +119,23 @@ SELECT t.snapshot_id AS external_snapshot_id,p.period_start AS market_month,
 FROM dwh.fact_tourism t
 JOIN audit.active_snapshot a ON a.source_name='external' AND a.snapshot_id=t.snapshot_id
 JOIN dwh.dim_period p USING(period_key) JOIN dwh.dim_tourism_indicator i USING(indicator_key);
+
+CREATE TABLE IF NOT EXISTS dwh.ine_regional_stay_annual (
+    snapshot_id text NOT NULL REFERENCES audit.source_snapshot,
+    raw_snapshot_id text NOT NULL REFERENCES audit.source_snapshot,
+    source_year integer NOT NULL,
+    region_name text NOT NULL CHECK (region_name IN ('Lisboa','Algarve')),
+    nights_per_guest numeric NOT NULL CHECK (nights_per_guest > 0),
+    source_table text NOT NULL,
+    source_row_number integer NOT NULL CHECK (source_row_number > 0),
+    PRIMARY KEY (snapshot_id,source_year,region_name)
+);
+
+CREATE OR REPLACE VIEW mart.ine_regional_stay_annual AS
+SELECT t.source_year,t.region_name,t.nights_per_guest,t.source_table,t.source_row_number
+FROM dwh.ine_regional_stay_annual t
+JOIN audit.active_snapshot a ON a.source_name='external' AND a.snapshot_id=t.snapshot_id;
+GRANT SELECT ON mart.ine_regional_stay_annual TO nhg_reader;
 
 CREATE OR REPLACE VIEW mart.booking_context AS
 WITH holiday_dates AS (

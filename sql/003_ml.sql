@@ -1,6 +1,6 @@
 CREATE SCHEMA IF NOT EXISTS analytics;
 
-CREATE OR REPLACE VIEW mart.booking_ml_features AS
+CREATE OR REPLACE VIEW mart.booking_scoring_features AS
 SELECT c.snapshot_id,c.external_snapshot_id,c.source_row_number,c.hotel_name,
        c.market_segment_name,c.distribution_channel_name,c.guest_country_code,
        r.room_type_code AS reserved_room_type,c.source_attributes->>'meal' AS meal,
@@ -18,7 +18,9 @@ SELECT c.snapshot_id,c.external_snapshot_id,c.source_row_number,c.hotel_name,
        md5(c.source_attributes::text) AS full_source_row_hash
 FROM mart.booking_context c
 JOIN dwh.dim_room_type r ON r.room_type_key=c.reserved_room_type_key
-WHERE c.reservation_status IN ('Canceled','Check-Out');
+;
+CREATE OR REPLACE VIEW mart.booking_ml_features AS
+SELECT * FROM mart.booking_scoring_features WHERE reservation_status IN ('Canceled','Check-Out');
 
 CREATE TABLE IF NOT EXISTS analytics.ml_run (
     run_id uuid PRIMARY KEY,
