@@ -66,31 +66,35 @@ def insights(data):
         items.append(("Waktu pemesanan", f"Batal pada pemesanan lebih dari 30 hari sebelumnya mencapai {n(100*rates[True],1)}% dari {n(early.sum())} pesanan, dibanding {n(100*rates[False],1)}% pada 0–30 hari.",
                       f"Selisih {n(abs(diff),1)} poin persentase. Waktu tunggu yang panjang memberi lebih banyak kesempatan untuk mengubah rencana.",
                       "Perubahan rencana dapat mengurangi kepastian jumlah kamar yang terisi.",
-                      "Uji pengingat H-7 untuk pesanan yang masih aktif dan ukur perubahan tingkat pembatalan mendadak."))
-    items.append(("Kamar yang perlu ditawarkan ulang", f'{n(c["late_cancellations"])} dari {n(c["cancellations"])} pembatalan terjadi pada H-7 hingga hari kedatangan.',
-                  "Jendela penjualan ulang hanya tersisa paling lama satu minggu.",
-                  f'{n(c["late_released_nights"])} malam dilepas. Jumlah ini belum memperhitungkan kamar yang terjual kembali.',
-                  "Periksa stok harian sebelum membuka penawaran singkat melalui kanal dengan permintaan mendadak." if c["late_cancellations"] else "Pertahankan pemantauan harian tanpa diskon khusus."))
+                      "Uji pengingat H-7 pada pesanan aktif yang dibuat lebih dari 30 hari sebelumnya. Bandingkan pembatalan mendadak dengan kelompok kontrol."))
+    late = data.loc[data.is_late_cancellation].groupby("hotel_name").total_nights.sum().sort_values(ascending=False)
+    leader = (f"{late.index[0]} mencatat {n(late.iloc[0])} malam ({n(100*late.iloc[0]/late.sum(),1)}%)." if late.sum()>0 else "")
+    items.append(("Kamar yang perlu ditawarkan ulang", f'{n(c["late_cancellations"])} dari {n(c["cancellations"])} pembatalan terjadi pada H-7 hingga hari kedatangan. {n(c["late_released_nights"])} malam dilepas. {leader}',
+                  "Waktu untuk mencari pengganti paling lama satu minggu.",
+                  "Malam yang dilepas berisiko tidak terjual kembali. Kerugian aktual belum diketahui.",
+                  f"Periksa stok {late.index[0]}, tawarkan kembali kamar yang tersedia dan ukur persentase malam yang terjual ulang." if leader else "Pantau ketersediaan kamar setiap hari."))
     if not stayed.empty:
         mix = stayed.distribution_channel_name.value_counts()
-        items.append(("Kontribusi kanal", f"{v.channel_name(mix.index[0])} menghasilkan {n(mix.iloc[0])} dari {n(len(stayed))} reservasi terealisasi.",
-                      f"Porsinya mencapai {n(100*mix.iloc[0]/len(stayed),1)}% dalam pilihan ini. Volume belum memperhitungkan komisi.",
-                      "Kanal dengan volume terbesar belum tentu memberi margin tertinggi.",
-                      "Bandingkan tarif bersih setelah komisi sebelum mengalihkan anggaran promosi."))
+        short = stayed.loc[stayed.lead_time.between(0,7),"distribution_channel_name"].value_counts()
+        detail = ", ".join(f"{v.channel_name(k)} {n(count)}" for k,count in short.head(2).items())
+        items.append(("Kontribusi kanal", f"{v.channel_name(mix.index[0])} menghasilkan {n(mix.iloc[0])} dari {n(len(stayed))} reservasi terealisasi. " + (f"Kanal teratas untuk jeda 0–7 hari: {detail}." if detail else "Tidak ada pemesanan dengan jeda 0–7 hari."),
+                      f"Pangsa kanal teratas mencapai {n(100*mix.iloc[0]/len(stayed),1)}% dari seluruh reservasi terealisasi.",
+                      "Komisi dapat mengurangi pendapatan bersih meskipun volume tinggi.",
+                      "Uji penjualan ulang pada kanal yang tersedia. Bandingkan pendapatan bersih per malam setelah komisi."))
         days = stayed.arrival_date.dt.weekday.value_counts()
         name = ["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"][days.index[0]]
         items.append(("Beban resepsionis", f"{name} mencatat {n(days.iloc[0])} kedatangan reservasi dari {n(len(stayed))} yang terealisasi.",
                       "Jumlah ini merupakan akumulasi periode terpilih dan dipengaruhi banyaknya hari tersebut dalam kalender.",
                       "Kedatangan yang berdekatan berpotensi menambah antrean.",
-                      f"Periksa jadwal kedatangan per jam pada hari {name} sebelum menambah petugas."))
+                      f"Periksa jadwal kedatangan per jam pada hari {name} dan waktu tunggu sebelum mengubah jadwal petugas."))
     for i,(title,finding,reason,impact,action) in enumerate(items,1):
         with st.container(border=True,key=f"panel_insight_{i}"):
             st.subheader(f"{i:02}  ·  {title}")
             st.write(finding)
             st.markdown(f"**Tindakan**  {action}")
             with st.expander("Interpretasi dan dampak"):
-                st.write(reason)
-                st.write(impact)
+                st.markdown(f"**Interpretasi**  {reason}")
+                st.markdown(f"**Dampak**  {impact}")
 
 
 def monitor(current):

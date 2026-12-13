@@ -19,7 +19,6 @@ def show_cancellation():
               "notebook_replica":"Dengan tanggal status akhir"}
     results = kaggle_test_results(report)
     st.caption(f'CatBoost · Data Mart  ·  {v.number(split["train_rows"])} data latih  ·  {v.number(split["test_rows"])} data uji  ·  Pembagian acak. No-show dihitung sebagai batal.')
-    st.info("Tanggal status akhir baru tersedia setelah hasil pesanan diketahui. Pengujian dengan fitur tersebut mengandung kebocoran informasi dan tidak digunakan untuk prioritas konfirmasi.")
     if section == "Model Evaluation":
         metrics = {"Akurasi":"accuracy", "Precision":"precision", "Recall":"recall", "F1":"f1", "ROC-AUC":"roc_auc"}
         table = pd.DataFrame({label:[results[key][m] for m in metrics.values()] for key,label in labels.items()}, index=list(metrics))
