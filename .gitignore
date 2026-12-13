@@ -3,6 +3,14 @@
 __pycache__/
 *.pyc
 data/input/*
+!data/input/external/
+data/input/external/*
+!data/input/external/ET2015_b.zip
+!data/input/external/ET_2016.zip
+!data/input/external/ET_2017.zip
+!data/input/external/nager_date_holidays_pt.csv
+!data/input/external/open_meteo_weather.csv
+!data/input/hotel.csv
 data/raw/*
 logs/*
 outputs/*

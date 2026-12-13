@@ -1,0 +1,52 @@
+holiday_date,country_code,holiday_name,local_name,is_global,is_fixed,holiday_types,source_year
+2015-01-01,PT,New Year's Day,Ano Novo,True,False,Public,2015
+2015-02-17,PT,Carnival,Carnaval,True,False,Optional,2015
+2015-04-03,PT,Good Friday,Sexta-feira Santa,True,False,Public,2015
+2015-04-05,PT,Easter Sunday,Domingo de Páscoa,True,False,Public,2015
+2015-04-25,PT,Freedom Day,Dia da Liberdade,True,False,Public,2015
+2015-05-01,PT,Labour Day,Dia do Trabalhador,True,False,Public,2015
+2015-06-01,PT,Azores Day,Dia dos Açores,False,False,Public,2015
+2015-06-04,PT,Corpus Christi,Corpo de Deus,True,False,Public,2015
+2015-06-10,PT,National Day,"Dia de Portugal, de Camões e das Comunidades Portuguesas",True,False,Public,2015
+2015-07-01,PT,Madeira Day,Dia da Madeira,False,False,Public,2015
+2015-08-15,PT,Assumption Day,Assunção de Nossa Senhora,True,False,Public,2015
+2015-10-05,PT,Republic Day,Implantação da República,True,False,Public,2015
+2015-11-01,PT,All Saints Day,Dia de Todos-os-Santos,True,False,Public,2015
+2015-12-01,PT,Restoration of Independence,Restauração da Independência,True,False,Public,2015
+2015-12-08,PT,Immaculate Conception,Imaculada Conceição,True,False,Public,2015
+2015-12-25,PT,Christmas Day,Natal,True,False,Public,2015
+2015-12-26,PT,St. Stephen's Day,Primeira Oitava,False,False,Public,2015
+2016-01-01,PT,New Year's Day,Ano Novo,True,False,Public,2016
+2016-02-09,PT,Carnival,Carnaval,True,False,Optional,2016
+2016-03-25,PT,Good Friday,Sexta-feira Santa,True,False,Public,2016
+2016-03-27,PT,Easter Sunday,Domingo de Páscoa,True,False,Public,2016
+2016-04-25,PT,Freedom Day,Dia da Liberdade,True,False,Public,2016
+2016-05-01,PT,Labour Day,Dia do Trabalhador,True,False,Public,2016
+2016-05-26,PT,Corpus Christi,Corpo de Deus,True,False,Public,2016
+2016-06-01,PT,Azores Day,Dia dos Açores,False,False,Public,2016
+2016-06-10,PT,National Day,"Dia de Portugal, de Camões e das Comunidades Portuguesas",True,False,Public,2016
+2016-07-01,PT,Madeira Day,Dia da Madeira,False,False,Public,2016
+2016-08-15,PT,Assumption Day,Assunção de Nossa Senhora,True,False,Public,2016
+2016-10-05,PT,Republic Day,Implantação da República,True,False,Public,2016
+2016-11-01,PT,All Saints Day,Dia de Todos-os-Santos,True,False,Public,2016
+2016-12-01,PT,Restoration of Independence,Restauração da Independência,True,False,Public,2016
+2016-12-08,PT,Immaculate Conception,Imaculada Conceição,True,False,Public,2016
+2016-12-25,PT,Christmas Day,Natal,True,False,Public,2016
+2016-12-26,PT,St. Stephen's Day,Primeira Oitava,False,False,Public,2016
+2017-01-01,PT,New Year's Day,Ano Novo,True,False,Public,2017
+2017-02-28,PT,Carnival,Carnaval,True,False,Optional,2017
+2017-04-14,PT,Good Friday,Sexta-feira Santa,True,False,Public,2017
+2017-04-16,PT,Easter Sunday,Domingo de Páscoa,True,False,Public,2017
+2017-04-25,PT,Freedom Day,Dia da Liberdade,True,False,Public,2017
+2017-05-01,PT,Labour Day,Dia do Trabalhador,True,False,Public,2017
+2017-06-01,PT,Azores Day,Dia dos Açores,False,False,Public,2017
+2017-06-10,PT,National Day,"Dia de Portugal, de Camões e das Comunidades Portuguesas",True,False,Public,2017
+2017-06-15,PT,Corpus Christi,Corpo de Deus,True,False,Public,2017
+2017-07-01,PT,Madeira Day,Dia da Madeira,False,False,Public,2017
+2017-08-15,PT,Assumption Day,Assunção de Nossa Senhora,True,False,Public,2017
+2017-10-05,PT,Republic Day,Implantação da República,True,False,Public,2017
+2017-11-01,PT,All Saints Day,Dia de Todos-os-Santos,True,False,Public,2017
+2017-12-01,PT,Restoration of Independence,Restauração da Independência,True,False,Public,2017
+2017-12-08,PT,Immaculate Conception,Imaculada Conceição,True,False,Public,2017
+2017-12-25,PT,Christmas Day,Natal,True,False,Public,2017
+2017-12-26,PT,St. Stephen's Day,Primeira Oitava,False,False,Public,2017

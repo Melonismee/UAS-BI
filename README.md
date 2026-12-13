@@ -79,33 +79,33 @@ Skema Galaxy menghubungkan fakta reservasi, cuaca harian, dan statistik pariwisa
 
 Gunakan Docker Desktop dengan kontainer Linux, Docker Compose v2, PowerShell 7.2 atau lebih baru, dan koneksi internet untuk membangun image. Jalankan perintah dari direktori utama repositori. Docker memasang dependensi [pipeline](requirements.txt) dan [dasbor](dashboard/requirements.txt) secara terpisah melalui [Compose](compose.yaml).
 
-[Sampel reservasi](data/sample/hotel_sample.csv) memuat 12 baris dan 32 kolom untuk memeriksa struktur masukan. Untuk mereproduksi angka laporan, siapkan data lengkap di luar repositori, misalnya di `C:/NHG/input`.
+[Data lengkap](data/input/) mencakup enam berkas (16,5 MiB). Setelah kloning, gunakan mode `snapshot` untuk menjalankan ulang analisis dari arsip yang disertakan. Mode `api` memperbarui cuaca dan hari libur sehingga hasilnya dapat berbeda. Pertahankan urutan baris dan format asli agar identitas versi data tetap sama.
 
 | Sumber | Berkas yang diperlukan |
 |---|---|
-| [Hotel Booking Demand Datasets](https://doi.org/10.1016/j.dib.2018.11.126), Antonio, de Almeida dan Nunes | `hotel.csv` gabungan dua hotel, 119.390 reservasi. Ikuti header sampel dan pertahankan urutan baris untuk pembagian data yang sama. |
-| [INE Portugal](https://www.ine.pt/), Estatísticas do Turismo | Arsip asli `ET2015_b.zip`, `ET_2016.zip`, `ET_2017.zip` pada kedua mode |
+| [Hotel Booking Demand Datasets](https://doi.org/10.1016/j.dib.2018.11.126), Antonio, de Almeida dan Nunes | [hotel.csv](data/input/hotel.csv) memuat 119.390 reservasi dari dua hotel dan 32 kolom. |
+| [INE Portugal](https://www.ine.pt/), Estatísticas do Turismo | [Arsip eksternal](data/input/external/) mencakup `ET2015_b.zip`, `ET_2016.zip`, `ET_2017.zip` pada kedua mode |
 | [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api) dan [Nager.Date](https://date.nager.at/) | Mode API mengambil data langsung. Mode snapshot atau cadangan lokal memerlukan `open_meteo_weather.csv` dan `nager_date_holidays_pt.csv` sesuai [struktur sumber](src/external_sources.py). |
 
 ## 2. Jalankan layanan
 
 ```powershell
-$dir = 'C:/NHG/input'
+$dir = (Resolve-Path './data/input').Path
 ./scripts/setup.ps1 -HotelSource "$dir/hotel.csv"
-./scripts/setup-external.ps1 -SourceFolder $dir -ApiOnly
+./scripts/setup-external.ps1 -SourceFolder "$dir/external"
 ./scripts/setup-airflow.ps1
 docker compose --profile airflow up -d --build --wait
 docker compose --profile airflow ps
 ```
 
-Untuk mode snapshot, hilangkan `-ApiOnly` agar kedua CSV eksternal ikut disalin. Skrip menolak penimpaan input yang isinya berbeda. Periksa versi berkas sebelum menggantinya.
+Kedua CSV eksternal sudah tersedia untuk mode snapshot. Skrip menolak penimpaan input yang isinya berbeda. Periksa versi berkas sebelum menggantinya.
 
 Skrip menghasilkan kredensial lokal ketika konfigurasi pertama kali dibuat. [.env.example](.env.example) hanya menunjukkan nama variabel dan port. Jangan menyalinnya sebagai konfigurasi kosong atau mengunggah `.env`, berkas autentikasi, volume, maupun hasil pencadangan.
 
 ## 3. Jalankan DAG dan verifikasi pemuatan
 
 1. Buka [Airflow](http://localhost:8080) dengan akun `nhg` dan nilai `NHG_AIRFLOW_WEB_PASSWORD` dari konfigurasi lokal.
-2. Aktifkan `nhg_pipeline` dan pilih **Trigger**. Gunakan `external_mode=api` atau `snapshot` sesuai langkah 2. Biarkan `ingestion_only`, opsi simulasi, dan fallback bernilai `false` untuk eksekusi lengkap.
+2. Aktifkan `nhg_pipeline` dan pilih **Trigger**. Ubah nilai bawaan `external_mode=api` menjadi `snapshot` untuk menggunakan seluruh berkas lokal. Biarkan `ingestion_only`, opsi simulasi, dan fallback bernilai `false` untuk eksekusi lengkap.
 3. Periksa urutan `check_sources → booking_load → booking_verify → external_load → integrated_verify → ml_experiments`. Pastikan keenam tugas berhasil. Penjadwalan harian berlaku pukul 02.00 WITA dengan `catchup=False`.
 4. Periksa objek dan manifest dalam bucket privat `nhg-raw` melalui [MinIO](http://localhost:9001). Cocokkan versi aktif dengan `summary.json` pada direktori eksekusi di `outputs/orchestration/`. Status `no_op` berarti isi sumber sudah sama dengan versi aktif.
 
