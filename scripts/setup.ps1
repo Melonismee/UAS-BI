@@ -1,6 +1,4 @@
-param(
-    [string]$HotelSource = 'C:\Teknologi Informasi\Semester 5\BI\UAS BI\hotel.csv\hotel.csv'
-)
+param([Parameter(Mandatory)][string]$HotelSource)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 foreach ($folder in @('data/input', 'data/raw', 'logs', 'outputs', 'backups', 'dags', 'models', 'dashboard')) {

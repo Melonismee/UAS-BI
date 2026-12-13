@@ -1,41 +1,153 @@
-# Nusantara Hospitality Group
+# Nusantara Hospitality Group | Analitik reservasi hotel
 
-Proyek UAS Big Data untuk menganalisis kinerja hotel, pembatalan, dan prioritas konfirmasi reservasi. Dashboard Streamlit mengambil data dari mart PostgreSQL. Airflow mengatur pemuatan dan validasi data, lalu menjalankan evaluasi model pembatalan.
+Proyek UAS Business Intelligence jalur Big Data ini membantu manajemen City Hotel dan Resort Hotel menilai penjualan kamar, pembatalan, dan kanal pemesanan. Periode kedatangan mencakup Juli 2015 hingga Agustus 2017. Streamlit membaca Data Mart PostgreSQL dan hasil evaluasi model.
 
-```text
-CSV reservasi + Open-Meteo + Nager.Date + ZIP INE
-    → MinIO raw → PostgreSQL staging → curated → warehouse/mart
-    → evaluasi model → dashboard dan insight
+## Pratinjau dasbor
+
+![Indikator kinerja dan tren penjualan kamar kedua hotel](docs/dashboard/overview.png)
+
+Tangkapan layar asli dari pengujian fungsional NHG. Pilih bagian di bawah untuk melihat halaman lainnya.
+
+<details>
+<summary><strong>Business Analytics · Market Analysis</strong></summary>
+
+![Perbandingan kinerja pasar dan kanal pemesanan](docs/dashboard/market-analysis.png)
+
+Perbandingan kinerja pasar dan kanal pemesanan.
+
+</details>
+
+<details>
+<summary><strong>Machine Learning · Model Evaluation</strong></summary>
+
+![Perbandingan hasil klasifikasi CatBoost dengan dan tanpa tanggal status akhir](docs/dashboard/model-evaluation.png)
+
+Perbandingan hasil klasifikasi CatBoost dengan dan tanpa tanggal status akhir.
+
+</details>
+
+<details>
+<summary><strong>Insights & Pipeline · Business Insights</strong></summary>
+
+![Temuan bisnis, dampak, dan rekomendasi bagi manajemen](docs/dashboard/business-insights.png)
+
+Temuan bisnis, dampak, dan rekomendasi bagi manajemen.
+
+</details>
+
+<details>
+<summary><strong>Insights & Pipeline · Pipeline Monitoring</strong></summary>
+
+![Status Airflow, publikasi Data Mart, karantina, dan riwayat pemuatan](docs/dashboard/pipeline-monitoring.png)
+
+Status Airflow, publikasi Data Mart, karantina, dan riwayat pemuatan.
+
+</details>
+
+## Arsitektur dan kode sumber
+
+```mermaid
+flowchart TD
+    A[Reservasi CSV] --> D[Ingestion Python]
+    B[Cuaca dan hari libur] --> D
+    C[Statistik INE ZIP] --> D
+    D --> E[MinIO nhg-raw]
+    E --> F[PostgreSQL staging]
+    F --> G[Transformasi dan validasi]
+    G --> H[Curated]
+    G --> Q[Audit dan karantina]
+    H --> I[Data Warehouse Galaxy]
+    I --> J[Data Mart]
+    J --> K[CatBoost]
+    J --> L[Streamlit]
+    K --> M[Hasil evaluasi]
+    M --> L
 ```
 
-## Data
+| Tahap | Implementasi |
+|---|---|
+| Ingestion dan Data Lake | [Arsip dan SHA-256](src/raw_storage.py), [sumber eksternal](src/external_sources.py), [konfigurasi MinIO](docker/minio/) |
+| ETL dan kualitas | [Reservasi](src/booking_pipeline.py), [integrasi eksternal](src/external_pipeline.py), [validasi reservasi](src/validate_booking.py), [validasi integrasi](src/validate_external.py) |
+| Orkestrasi | [DAG Airflow](dags/nhg_pipeline.py), [eksekusi dan log](src/orchestration.py) |
+| PostgreSQL | [Staging, curated dan fakta reservasi](sql/001_booking.sql), [fakta cuaca dan pariwisata](sql/002_external.sql), [mart dasbor](sql/004_dashboard.sql) |
+| Analitik | [Fitur dan evaluasi CatBoost](src/ml_kaggle_nitesh_replica.py), [fitur menurut waktu pemesanan](src/ml_point_in_time_features.py), [publikasi skor](src/catboost_priority.py) |
+| Antarmuka | [Streamlit](dashboard/app.py), [akses data](dashboard/data.py), [pengujian](dashboard/validate.py) |
 
-Reservasi bersumber dari *Hotel Booking Demand Datasets* karya Nuno Antonio, Ana de Almeida, dan Luís Nunes. Data proyek memuat 119.390 reservasi untuk kedatangan 1 Juli 2015 hingga 31 Agustus 2017. Publikasi dan lampiran data tersedia pada [artikel sumber](https://doi.org/10.1016/j.dib.2018.11.126). Berkas proyek `hotel.csv` menggabungkan kedua hotel. Cara menyiapkan cuaca, kalender, dan INE tersedia di [integrasi eksternal](docs/integrasi-eksternal.md).
+Skema Galaxy menghubungkan fakta reservasi, cuaca harian, dan statistik pariwisata melalui dimensi yang sesuai dengan tingkat perincian masing-masing. Dimensi hotel, tanggal, segmen, kanal, negara, dan tipe kamar mendukung analisis reservasi. Pemeriksaan integrasi memastikan penggabungan tidak menggandakan reservasi.
 
-[Sampel CSV](data/sample/hotel_sample.csv) berisi tiga reservasi per kombinasi hotel dan status pembatalan, dengan struktur kolom yang sama seperti input. Untuk mereproduksi hasil model dan dashboard, gunakan dataset lengkap dan semua berkas eksternal yang dirinci dalam panduan setup.
+## 1. Siapkan data dan lingkungan
 
-## Jalankan lokal
+Gunakan Docker Desktop dengan kontainer Linux, Docker Compose v2, PowerShell 7.2 atau lebih baru, dan koneksi internet untuk membangun image. Jalankan perintah dari direktori utama repositori. Docker memasang dependensi [pipeline](requirements.txt) dan [dasbor](dashboard/requirements.txt) secara terpisah melalui [Compose](compose.yaml).
 
-Siapkan Docker Desktop dan PowerShell. Isi parameter berikut dengan lokasi sumber yang sebenarnya. Skrip setup membuat kredensial lokal di `.env`.
+[Sampel reservasi](data/sample/hotel_sample.csv) memuat 12 baris dan 32 kolom untuk memeriksa struktur masukan. Untuk mereproduksi angka laporan, siapkan data lengkap di luar repositori, misalnya di `C:/NHG/input`.
+
+| Sumber | Berkas yang diperlukan |
+|---|---|
+| [Hotel Booking Demand Datasets](https://doi.org/10.1016/j.dib.2018.11.126), Antonio, de Almeida dan Nunes | `hotel.csv` gabungan dua hotel, 119.390 reservasi. Ikuti header sampel dan pertahankan urutan baris untuk pembagian data yang sama. |
+| [INE Portugal](https://www.ine.pt/), Estatísticas do Turismo | Arsip asli `ET2015_b.zip`, `ET_2016.zip`, `ET_2017.zip` pada kedua mode |
+| [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api) dan [Nager.Date](https://date.nager.at/) | Mode API mengambil data langsung. Mode snapshot atau cadangan lokal memerlukan `open_meteo_weather.csv` dan `nager_date_holidays_pt.csv` sesuai [struktur sumber](src/external_sources.py). |
+
+## 2. Jalankan layanan
 
 ```powershell
-.\scripts\setup.ps1 -HotelSource '<lokasi-file-hotel.csv>'
-.\scripts\setup-external.ps1 -SourceFolder '<lokasi-arsip-data-eksternal>'
-.\scripts\setup-airflow.ps1
+$dir = 'C:/NHG/input'
+./scripts/setup.ps1 -HotelSource "$dir/hotel.csv"
+./scripts/setup-external.ps1 -SourceFolder $dir -ApiOnly
+./scripts/setup-airflow.ps1
 docker compose --profile airflow up -d --build --wait
-.\scripts\setup-dashboard.ps1
+docker compose --profile airflow ps
 ```
 
-- Buka [Airflow](http://localhost:8080) dengan akun `nhg` dan kata sandi dari `NHG_AIRFLOW_WEB_PASSWORD` di `.env`.
-- Jalankan `nhg_pipeline` secara manual dengan `external_mode=snapshot` untuk arsip lokal atau `api` untuk cuaca dan hari libur dari API. INE tetap menggunakan arsip lokal. Jadwal DAG aktif pukul 02.00 WITA.
-- Buka [dashboard](http://localhost:8502) setelah DAG berhasil. Periksa status task dan log di Airflow, dan hasil mart melalui dashboard.
+Untuk mode snapshot, hilangkan `-ApiOnly` agar kedua CSV eksternal ikut disalin. Skrip menolak penimpaan input yang isinya berbeda. Periksa versi berkas sebelum menggantinya.
 
-## Verifikasi
+Skrip menghasilkan kredensial lokal ketika konfigurasi pertama kali dibuat. [.env.example](.env.example) hanya menunjukkan nama variabel dan port. Jangan menyalinnya sebagai konfigurasi kosong atau mengunggah `.env`, berkas autentikasi, volume, maupun hasil pencadangan.
+
+## 3. Jalankan DAG dan verifikasi pemuatan
+
+1. Buka [Airflow](http://localhost:8080) dengan akun `nhg` dan nilai `NHG_AIRFLOW_WEB_PASSWORD` dari konfigurasi lokal.
+2. Aktifkan `nhg_pipeline` dan pilih **Trigger**. Gunakan `external_mode=api` atau `snapshot` sesuai langkah 2. Biarkan `ingestion_only`, opsi simulasi, dan fallback bernilai `false` untuk eksekusi lengkap.
+3. Periksa urutan `check_sources → booking_load → booking_verify → external_load → integrated_verify → ml_experiments`. Pastikan keenam tugas berhasil. Penjadwalan harian berlaku pukul 02.00 WITA dengan `catchup=False`.
+4. Periksa objek dan manifest dalam bucket privat `nhg-raw` melalui [MinIO](http://localhost:9001). Cocokkan versi aktif dengan `summary.json` pada direktori eksekusi di `outputs/orchestration/`. Status `no_op` berarti isi sumber sudah sama dengan versi aktif.
+
+Airflow mencoba ulang tugas yang gagal hingga dua kali dengan jeda awal 15 detik dan batas dua menit. Periksa log tugas serta `logs/orchestration.log`. Jika API gagal, periksa koneksi atau pilih snapshot yang sudah disiapkan. Jika PostgreSQL terputus, pulihkan layanan terlebih dahulu. Untuk kegagalan integritas atau transformasi, periksa checksum, skema, dan catatan karantina. Jalankan ulang setelah penyebabnya diperbaiki.
+
+Gunakan PostgreSQL di `localhost:55432`, basis data `nhg`, dan akun `nhg_reader` untuk [validasi reservasi](sql/verify_booking.sql) dan [validasi eksternal](sql/verify_external.sql).
+
+```sql
+SELECT count(*) AS total, count(DISTINCT source_row_number) AS unik
+FROM mart.booking_context;
+```
+
+Kedua nilai pada data acuan harus sama dengan 119.390. Selisih jumlah menunjukkan perlunya pemeriksaan kunci dan hasil penggabungan.
+
+## 4. Latih dan evaluasi dua varian CatBoost
+
+Tahap `ml_experiments` menjalankan [klasifikasi terjadwal](src/classification_run.py). Jalankan perbandingan dua varian di bawah ini secara terpisah setelah DAG berhasil. Ulangi setiap kali versi reservasi berubah.
 
 ```powershell
+docker compose exec -T -w /app airflow-scheduler /opt/airflow/nhg-venv/bin/python -m src.ml_kaggle_nitesh_replica --seed 42
+```
+
+Kedua model membaca `mart.booking_context`. Setelah 180 reservasi tanpa tamu dikeluarkan, pembagian acak menghasilkan 83.447 baris latih dan 35.763 baris uji. Target positif mencakup pembatalan dan ketidakhadiran tamu.
+
+| Model | Akurasi acuan | F1 kelas positif | Interpretasi |
+|---|---:|---:|---|
+| CatBoost 23 fitur | 84,29% | 76,91% | Acuan tanpa tanggal status akhir |
+| CatBoost 26 fitur | 99,66% | 99,55% | Tahun, bulan, dan hari status akhir menyebabkan kebocoran target |
+
+Akurasi 99,66% hanya berlaku untuk klasifikasi retrospektif. Pembagian acak juga belum menguji generalisasi ke periode mendatang. Simulasi prioritas konfirmasi pada dasbor menggunakan skor terpisah.
+
+Buka `outputs/ml_kaggle_nitesh_replica/<waktu>/report.json`. Cocokkan `source`, `snapshots`, dan `split` sebelum membandingkan metrik, matriks konfusi, dan bobot fitur. Modul menyimpan hasil evaluasi dalam JSON. Dasbor membaca laporan terbaru yang bersumber dari Data Mart.
+
+## 5. Jalankan dan uji dasbor
+
+```powershell
+./scripts/setup-dashboard.ps1
 docker compose exec -T dashboard python -m dashboard.validate
 ```
 
-Definisi warehouse, mart, dan query pemeriksaan ada di `sql/`. Bukti eksekusi lokal dihasilkan pada `outputs/`. Prosedur backup, restore, dan pengujian terisolasi ada di [Disaster Recovery](docs/disaster-recovery.md).
+Buka [Streamlit](http://localhost:8502). Cocokkan angka tanpa filter di **Overview** dengan hasil SQL. Periksa filter **Business Analytics**, hasil aktual dan prediksi di **Machine Learning**, serta rekomendasi dan status proses di **Insights & Pipeline**. Pengujian menghasilkan `outputs/validation_dashboard.json` dengan status `verified` jika pemeriksaan berhasil.
 
-Simpan `.env`, kata sandi Airflow, dump database, dan cadangan di luar riwayat Git. Gunakan `.env.example` sebagai referensi nama konfigurasi.
+Untuk menghentikan layanan tanpa menghapus volume, jalankan `docker compose --profile airflow --profile dashboard stop`. Untuk memulai kembali kontainer yang sama, gunakan `docker compose --profile airflow --profile dashboard start` lalu ulangi langkah 3–5 jika data berubah.
+
+Lihat [integrasi eksternal](docs/integrasi-eksternal.md) dan [pencadangan serta pemulihan](docs/disaster-recovery.md) untuk pemeriksaan lanjutan.

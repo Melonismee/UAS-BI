@@ -93,6 +93,7 @@ services:
       HOME: /tmp
     volumes:
       - ./dashboard:/app/dashboard:ro
+      - ./logs/airflow:/app/logs/airflow:ro
       - ./dashboard/.streamlit:/app/.streamlit:ro
       - ./outputs:/app/outputs
     ports:

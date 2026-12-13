@@ -7,7 +7,7 @@ Snapshot hotel tetap memiliki identitas tersendiri. Setiap baris mart konteks me
 
 ```powershell
 .\scripts\setup-minio.ps1
-.\scripts\setup-external.ps1
+.\scripts\setup-external.ps1 -SourceFolder "C:/NHG/input"
 .\scripts\compose.ps1 build minio pipeline
 .\scripts\compose.ps1 run --rm pipeline
 .\scripts\compose.ps1 run --rm --entrypoint python pipeline -m src.external_pipeline --mode api
@@ -120,4 +120,4 @@ Kueri manual untuk akun pembaca mart tersedia di `sql/verify_external.sql`.
 - Open-Meteo Historical API: https://open-meteo.com/en/docs/historical-weather-api
 - Nager.Date API dan cakupan wilayah: https://github.com/nager/Nager.Date
 
-Tahap selanjutnya adalah orkestrasi Airflow yang memanggil pipeline hotel dan eksternal melalui dependensi keberhasilan.
+Untuk menjalankan DAG lengkap, ikuti [panduan utama](../README.md).

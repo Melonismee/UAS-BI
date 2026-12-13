@@ -50,7 +50,12 @@ def state():
 @st.cache_data(ttl=300, max_entries=3, show_spinner="Membaca data mart…")
 def booking_data(revision):
     with connection() as conn:
-        data = frame(conn, "SELECT * FROM mart.dashboard_booking ORDER BY source_row_number")
+        data = frame(conn, """
+            SELECT b.*, d.source_attributes->>'deposit_type' AS deposit_type
+            FROM mart.dashboard_booking b
+            JOIN mart.booking_detail d USING(snapshot_id, source_row_number)
+            ORDER BY b.source_row_number
+        """)
         check_revision(conn, revision)
     for column in ["arrival_date", "booking_date_estimated", "status_date"]:
         data[column] = pd.to_datetime(data[column])
@@ -250,7 +255,8 @@ def kaggle_replica_report():
             report = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(report, dict) and "split" in report and "results" in report:
+        if (isinstance(report, dict) and report.get("source") == "mart.booking_context"
+                and "split" in report and "results" in report):
             return report
     return None
 
@@ -258,14 +264,14 @@ def kaggle_replica_report():
 @st.cache_data(ttl=60, max_entries=16, show_spinner=False)
 def daily_risk(run_id, day, hotel):
     with connection() as conn:
-        if not conn.execute("SELECT to_regclass('mart.rf_booking_risk') AS name").fetchone()["name"]:
+        if not conn.execute("SELECT to_regclass('mart.catboost_booking_risk') AS name").fetchone()["name"]:
             return None
-        if not conn.execute("SELECT 1 FROM mart.rf_booking_risk WHERE run_id=%s LIMIT 1",(run_id,)).fetchone():
+        if not conn.execute("SELECT 1 FROM mart.catboost_booking_risk WHERE run_id=%s LIMIT 1",(run_id,)).fetchone():
             return None
         rows = conn.execute("""
             SELECT source_row_number, probability, at_risk, hotel_name,
                    market_segment_name AS segmen, arrival_date, total_nights
-            FROM mart.rf_booking_risk
+            FROM mart.catboost_booking_risk
             WHERE run_id=%s AND booking_date_estimated<=%s AND status_date>%s AND arrival_date>%s
               AND (%s='Kedua hotel' OR hotel_name=%s)
             ORDER BY probability DESC, arrival_date, source_row_number

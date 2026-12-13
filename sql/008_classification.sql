@@ -69,3 +69,18 @@ FROM analytics.rf_booking_score s JOIN mart.current_classification r USING(run_i
 JOIN mart.booking_detail b USING(source_row_number)
 WHERE r.status='completed';
 GRANT SELECT ON mart.rf_booking_risk TO nhg_reader;
+
+CREATE TABLE IF NOT EXISTS analytics.catboost_booking_score (
+    run_id uuid REFERENCES analytics.classification_run NOT NULL,
+    source_row_number integer NOT NULL,
+    probability double precision NOT NULL CHECK (probability BETWEEN 0 AND 1),
+    at_risk boolean NOT NULL,
+    PRIMARY KEY (run_id,source_row_number)
+);
+CREATE OR REPLACE VIEW mart.catboost_booking_risk AS
+SELECT s.run_id,s.source_row_number,s.probability,s.at_risk,b.hotel_name,b.market_segment_name,
+       b.booking_date_estimated,b.arrival_date,b.status_date,b.total_nights
+FROM analytics.catboost_booking_score s JOIN mart.current_classification r USING(run_id)
+JOIN mart.booking_detail b USING(source_row_number)
+WHERE r.status='completed' AND r.report->'models' ? 'catboost';
+GRANT SELECT ON mart.catboost_booking_risk TO nhg_reader;

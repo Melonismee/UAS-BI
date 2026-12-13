@@ -5,9 +5,8 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-import joblib
-import pandas as pd
-from src.booking_pipeline import connect, copy_rows
+from src.booking_pipeline import connect
+from src.catboost_priority import publish_scores
 from src.ml_algorithm_benchmark import train_benchmark
 from src.ml_balanced_optimization import REFERENCE
 from src.ml_experiments import feature_columns, fetch_data
@@ -22,21 +21,6 @@ def active(conn, lock=False):
     query = "SELECT source_name,snapshot_id FROM audit.active_snapshot ORDER BY source_name"
     rows = conn.execute(query + (" FOR SHARE" if lock else "")).fetchall()
     return {row["source_name"]: row["snapshot_id"] for row in rows}
-
-
-def publish_scores(conn, run_id, report):
-    start, end = report["test_booking_dates"]
-    rows = conn.execute("""SELECT * FROM mart.booking_scoring_features
-        WHERE booking_date_estimated<=%s AND arrival_date>%s AND status_date>%s
-        ORDER BY source_row_number""", (end,start,start)).fetchall()
-    data = add_booking_features(pd.DataFrame(rows))
-    artifact = joblib.load(Path(report["artifact_directory"]) / "rf.joblib")
-    if artifact["features"] != report["features"] or data.source_row_number.duplicated().any():
-        raise ValueError("Identitas reservasi atau fitur model tidak sesuai.")
-    probability = artifact["model"].predict_proba(data[report["features"]])[:,1]
-    threshold = report["models"]["rf"]["thresholds"]["original"]
-    copy_rows(conn, "analytics.rf_booking_score", ["run_id","source_row_number","probability","at_risk"],
-              ((run_id,int(row),float(score),bool(score>=threshold)) for row,score in zip(data.source_row_number,probability,strict=True)))
 
 
 def run(expected):
@@ -54,7 +38,7 @@ def run(expected):
                 raise ValueError("Snapshot berubah setelah verifikasi Data Mart.")
             previous = conn.execute("SELECT run_id,report FROM mart.current_classification WHERE status='completed'").fetchone()
             if previous:
-                if not conn.execute("SELECT 1 FROM analytics.rf_booking_score WHERE run_id=%s LIMIT 1",(previous["run_id"],)).fetchone():
+                if not conn.execute("SELECT 1 FROM analytics.catboost_booking_score WHERE run_id=%s LIMIT 1",(previous["run_id"],)).fetchone():
                     publish_scores(conn, previous["run_id"], previous["report"])
                 return {"status":"completed","run_id":str(previous["run_id"]),"reused":True,"snapshots":expected}
             run_id = str(uuid4())

@@ -1,7 +1,7 @@
 """Reproduce the published Nitesh Yadav CatBoost experiment for comparison."""
 
 import argparse
-import hashlib
+import psycopg
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,11 +39,11 @@ CATEGORY_CODES = {
 def prepare(raw):
     filled = raw.fillna(0)
     zero_guests = filled[["children", "adults", "babies"]].eq(0).all(axis=1)
-    cleaned = filled.loc[~zero_guests].drop(columns=DROPPED)
+    cleaned = filled.loc[~zero_guests].drop(columns=DROPPED, errors="ignore")
     categorical_columns = cleaned.select_dtypes(include="object").columns
     categorical = cleaned[categorical_columns].copy()
     status_date = pd.to_datetime(categorical.pop("reservation_status_date"), format="%Y-%m-%d")
-    categorical = categorical.drop(columns="arrival_date_month")
+    categorical = categorical.drop(columns="arrival_date_month", errors="ignore")
     categorical["year"] = status_date.dt.year
     categorical["month"] = status_date.dt.month
     categorical["day"] = status_date.dt.day
@@ -58,21 +58,59 @@ def prepare(raw):
     return pd.concat([categorical, numeric], axis=1), cleaned["is_canceled"]
 
 
-def run(source, seed):
-    raw = pd.read_csv(source)
-    features, target = prepare(raw)
-    if raw.shape != (119390, 32) or features.shape != (119210, 26) or target.nunique() != 2:
-        raise ValueError("The local data does not match the notebook's input and prepared dimensions.")
-    x_train, x_test, y_train, y_test = train_test_split(features, target, test_size=0.30, random_state=seed)
-    with source.open("rb") as stream:
-        source_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+SOURCE = "mart.booking_context"
 
+
+def load_mart(conn):
+    # One ordered statement keeps both experiments on the same database snapshot.
+    cursor = conn.execute("""
+        SELECT snapshot_id, external_snapshot_id, source_row_number,
+               hotel_name AS hotel, is_canceled_source::int AS is_canceled, lead_time,
+               (source_attributes->>'arrival_date_week_number')::int AS arrival_date_week_number,
+               extract(day FROM arrival_date)::int AS arrival_date_day_of_month,
+               (source_attributes->>'stays_in_weekend_nights')::int AS stays_in_weekend_nights,
+               (source_attributes->>'stays_in_week_nights')::int AS stays_in_week_nights,
+               adults, children, babies, source_attributes->>'meal' AS meal,
+               market_segment_name AS market_segment, distribution_channel_name AS distribution_channel,
+               (source_attributes->>'is_repeated_guest')::int AS is_repeated_guest,
+               (source_attributes->>'previous_cancellations')::int AS previous_cancellations,
+               (source_attributes->>'previous_bookings_not_canceled')::int AS previous_bookings_not_canceled,
+               source_attributes->>'reserved_room_type' AS reserved_room_type,
+               source_attributes->>'deposit_type' AS deposit_type,
+               NULLIF(source_attributes->>'agent','NULL')::float8 AS agent,
+               NULLIF(source_attributes->>'company','NULL')::float8 AS company,
+               source_attributes->>'customer_type' AS customer_type, adr::float8 AS adr,
+               (source_attributes->>'required_car_parking_spaces')::int AS required_car_parking_spaces,
+               (source_attributes->>'total_of_special_requests')::int AS total_of_special_requests,
+               to_char(status_date,'YYYY-MM-DD') AS reservation_status_date
+        FROM mart.booking_context ORDER BY source_row_number
+    """)
+    frame = pd.DataFrame.from_records(cursor.fetchall(), columns=[col.name for col in cursor.description])
+    snapshots = {}
+    for key in ("snapshot_id", "external_snapshot_id"):
+        ids = frame.pop(key)
+        if ids.isna().any() or ids.nunique() != 1:
+            raise ValueError("Data Mart kosong atau versi data tidak konsisten.")
+        snapshots[key] = ids.iloc[0]
+    rows = frame.pop("source_row_number")
+    if rows.isna().any() or not rows.is_unique or set(frame.is_canceled) != {0, 1}:
+        raise ValueError("Periksa keunikan reservasi dan label pembatalan di Data Mart.")
+    return frame, snapshots
+
+
+def run(seed=42):
+    with psycopg.connect() as conn:
+        raw, snapshots = load_mart(conn)
+    features, target = prepare(raw)
+    if features.shape[1] != 26 or target.nunique() != 2:
+        raise ValueError("Dimensi fitur atau kelas target tidak sesuai.")
+    x_train, x_test, y_train, y_test = train_test_split(features, target, test_size=0.30, random_state=seed)
     report = {
         "notebook_url": NOTEBOOK_URL,
         "notebook_reported_accuracy": 0.9955820261163772,
-        "scope": "Isolated retrospective reproduction. The 26-feature version includes final-status date features.",
-        "source": str(source),
-        "source_sha256": source_sha256,
+        "scope": "Retrospective Data Mart comparison. The 26-feature version includes final-status date features.",
+        "source": SOURCE,
+        "snapshots": snapshots,
         "raw_rows": len(raw),
         "zero_guest_rows_removed": len(raw) - len(features),
         "prepared_rows": len(features),
@@ -113,7 +151,6 @@ def run(source, seed):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=Path("data/input/hotel.csv"))
     parser.add_argument("--seed", type=int, default=42, help="Fixed seed for a reproducible 70/30 split.")
     args = parser.parse_args()
-    run(args.source, args.seed)
+    run(args.seed)

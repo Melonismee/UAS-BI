@@ -85,15 +85,19 @@ def download(data, label, filename, key):
 
 
 def cards(values, trends=None):
-    for index, (col, (label, value, caption), tone) in enumerate(zip(st.columns(len(values)), values, ["blue", "mint", "blue", "lilac"])):
+    tiles = []
+    tones = ("blue", "mint", "blue", "lilac", "mint")
+    for index, (label, value, caption) in enumerate(values):
+        tone = tones[index % len(tones)]
         spark = ""
         if trends:
             series = trends[index].fillna(0).clip(lower=0)
             peak = series.max()
             bars = "".join(f'<i style="height:{max(3, 100*v/peak if peak else 0):.1f}%"></i>' for v in series)
             spark = f'<span class="spark" aria-hidden="true">{bars}</span>'
-        col.html(f'<div class="kpi {tone}"><div>{escape(label)}</div><strong>{escape(value)}</strong>'
+        tiles.append(f'<div class="kpi {tone}"><div>{escape(label)}</div><strong>{escape(value)}</strong>'
                  f'<small>{escape(caption)}</small>{spark}</div>')
+    st.html(f'<div class="nhg-metrics" style="--count:{len(tiles)}">' + "".join(tiles) + "</div>")
 
 
 def financial(data, dimensions):
@@ -374,10 +378,194 @@ def overview_subset(data, active, exclude=(), match_exact_month=True):
     return data
 
 
+ARRIVAL_GRID = "overview_arrival_grid"
+
+
+def arrival_grid_data(data, start, end):
+    dates = pd.date_range(start, end, freq="D")
+    keys = ["weekday", "calendar_month"]
+    calendar = pd.DataFrame({"weekday": dates.dayofweek, "calendar_month": dates.month})
+    days = calendar.groupby(keys).size().rename("Hari kalender")
+    grouped = data.assign(weekday=data.arrival_date.dt.dayofweek,
+                          calendar_month=data.arrival_date.dt.month,
+                          realized=data.reservation_status.eq("Check-Out")).groupby(keys)
+    grid = grouped.agg(Reservasi=("reservation_status", "size"), Kedatangan=("realized", "sum"),
+                       Batal=("is_cancellation", "sum"), Penjualan=("room_value_proxy", "sum"))
+    grid = grid.join(days, how="inner").reset_index()
+    grid["Hari"] = grid.weekday.map(dict(enumerate(DAYS)))
+    grid["Bulan"] = grid.calendar_month.map(MONTH_LABELS)
+    grid["Kedatangan per hari"] = grid.Kedatangan / grid["Hari kalender"]
+    grid["Penjualan per hari"] = grid.Penjualan / grid["Hari kalender"]
+    grid["Tingkat pembatalan"] = grid.Batal / grid.Reservasi
+    return grid
+
+
+def arrival_heatmap(data, start, end, notes):
+    metrics = {"Kedatangan": "Kedatangan per hari", "Penjualan": "Penjualan per hari",
+               "Pembatalan (%)": "Tingkat pembatalan"}
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.subheader("Pola kedatangan per hari dan bulan")
+        mode = st.segmented_control("Metrik kalender", list(metrics), default="Kedatangan",
+                                    label_visibility="collapsed", key="arrival_grid_metric") or "Kedatangan"
+    field = metrics[mode]
+    captions = {"Kedatangan": "Rata-rata reservasi yang terealisasi per hari kalender",
+                "Penjualan": "Rata-rata estimasi penjualan kamar per hari kalender",
+                "Pembatalan (%)": "Persentase status Canceled dari seluruh reservasi menurut jadwal kedatangan"}
+    st.caption(captions[mode] + ". Pilih sel untuk menyaring grafik lain.")
+    grid = arrival_grid_data(data, start, end)
+    if grid.empty:
+        st.info("Tidak ada reservasi dalam periode ini.")
+        return
+    percent = mode == "Pembatalan (%)"
+    peak = grid.loc[grid[field].idxmax()]
+    picked = st.session_state.get("chart_filters", {}).get(ARRIVAL_GRID, {})
+    selected = ((alt.datum.weekday == picked.get("weekday", -1)) &
+                (alt.datum.calendar_month == picked.get("calendar_month", -1)))
+    low, high = float(grid[field].min()), float(peak[field])
+    if low == high:
+        low, high = 0., high or 1.
+    heat = alt.Chart(grid).mark_rect(cornerRadius=3, cursor="pointer").encode(
+        x=alt.X("Bulan:N", title=None, axis=alt.Axis(labelAngle=0, grid=False, ticks=False),
+                scale=alt.Scale(domain=MONTHS, paddingInner=.035)),
+        y=alt.Y("Hari:N", title=None, axis=alt.Axis(grid=False, ticks=False),
+                scale=alt.Scale(domain=DAYS, paddingInner=.075)),
+        stroke=alt.condition(selected, alt.value(INK), alt.value("transparent")),
+        strokeWidth=alt.value(2),
+        color=alt.Color(field + ":Q", scale=alt.Scale(domain=[low, high], zero=False, nice=False,
+                        range=["#28243F", "#504481", "#7966B7", "#AA94E5", "#DECEFF"], interpolate="rgb"),
+                        legend=alt.Legend(orient="bottom", direction="horizontal",
+                                          format=".0%" if percent else "~s", gradientLength=220)),
+        tooltip=["Hari:N", "Bulan:N", "Hari kalender:Q", "Reservasi:Q", "Kedatangan:Q",
+                 alt.Tooltip("Kedatangan per hari:Q", format=".2f"),
+                 alt.Tooltip("Penjualan:Q", title="Estimasi penjualan", format=",.2f"),
+                 alt.Tooltip("Penjualan per hari:Q", format=",.2f"),
+                 alt.Tooltip("Tingkat pembatalan:Q", format=".1%")])
+    overview_chart(heat, ARRIVAL_GRID, ["weekday", "calendar_month"], 250)
+    if notes and peak[field] > 0:
+        value = number(peak[field] * 100, 1) + "%" if percent else number(peak[field], 2)
+        st.caption(f"{field} tertinggi pada {peak.Hari} di bulan {peak.Bulan} ({value}).")
+
+
+def management_overview(data, source, active, start, end, revision):
+    color = alt.Color("hotel_name:N", title=None, scale=alt.Scale(domain=list(HOTELS), range=list(HOTELS.values())))
+    notes = st.session_state.get("overview_notes", False)
+    with st.container(border=True, key="panel_sales_area"):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.subheader("Tren penjualan kamar")
+            mode = st.segmented_control("Satuan", ["Nilai", "%"], default="Nilai",
+                                        label_visibility="collapsed", key="sales_unit")
+        share = mode == "%"
+        st.caption("Kontribusi hotel terhadap penjualan bulanan" if share else "Estimasi penjualan menurut bulan kedatangan")
+        # Calculate market share before isolating the selected hotel's series.
+        trend_data = overview_subset(source, active, exclude=("overview_trend",))
+        monthly = financial(trend_data, ["arrival_month", "hotel_name"]).sort_values("arrival_month")
+        monthly["month"] = monthly.arrival_month.dt.strftime("%Y-%m")
+        totals = monthly.groupby("month").Nilai.transform("sum")
+        monthly["Porsi"] = monthly.Nilai.div(totals.where(totals.gt(0))).fillna(0)
+        hotel = active.get("overview_trend", {}).get("hotel_name")
+        if hotel:
+            monthly = monthly.loc[monthly.hotel_name.eq(hotel)]
+        unit = "Porsi" if share else "Nilai"
+        single = monthly.hotel_name.nunique() == 1
+        hotels = [h for h in HOTELS if h in monthly.hotel_name.values]
+        base = alt.Chart(monthly).encode(
+            x=alt.X("arrival_month:T", title=None, axis=alt.Axis(format="%b %y", tickCount=10, labelOverlap="greedy", grid=False)),
+            y=alt.Y(unit + ":Q", stack=None if single else "zero", title=None,
+                    scale=alt.Scale(domain=[0, 1]) if share else alt.Scale(zero=True),
+                    axis=alt.Axis(format=".0%" if share else "~s")),
+            color=alt.Color("hotel_name:N", title=None,
+                            scale=alt.Scale(domain=hotels, range=[HOTELS[h] for h in hotels])),
+            tooltip=[alt.Tooltip("month:N", title="Bulan"), alt.Tooltip("hotel_name:N", title="Hotel"),
+                     alt.Tooltip("Nilai:Q", format=",.0f"), alt.Tooltip("Porsi:Q", format=".1%")])
+        if monthly.month.nunique() == 1:
+            chart = base.mark_bar(size=48, cursor="pointer")
+        else:
+            chart = (base.mark_line(point=True, cursor="pointer") if single else
+                     base.mark_area(opacity=.32, line=True, cursor="pointer").encode(order=alt.Order("hotel_name:N")))
+        overview_chart(chart, "overview_trend", ["hotel_name"], 250)
+        if notes and monthly.Nilai.max() > 0:
+            peak = monthly.groupby("month").Nilai.sum()
+            st.caption(f"Penjualan tertinggi pada {peak.idxmax()} mencapai {number(peak.max())}.")
+    calendar, right = st.columns([1.75, 1], gap="medium")
+    with calendar.container(border=True, height="stretch", key="panel_arrival_grid"):
+        arrival_heatmap(overview_subset(source, active, exclude=(ARRIVAL_GRID,)), start, end, notes)
+    with right.container(border=True, height="stretch", key="panel_booking_status"):
+        st.subheader("Hasil akhir pesanan")
+        st.caption(f"Komposisi {number(len(data))} reservasi terpilih")
+        status = data.reservation_status.value_counts().rename_axis("reservation_status").reset_index(name="Pesanan")
+        status["Status"] = status.reservation_status.replace(STATUS_NAMES)
+        status["Porsi"] = status.Pesanan / len(data)
+        donut = alt.Chart(status).mark_arc(innerRadius=66, outerRadius=96, padAngle=.03, cornerRadius=4, cursor="pointer").encode(
+            theta="Pesanan:Q", color=alt.Color("Status:N", scale=alt.Scale(domain=list(STATUS_NAMES.values()),
+            range=[RESORT, LILAC, "#F2C9A8"]), legend=alt.Legend(orient="bottom", columns=3)),
+            tooltip=["Status:N", "Pesanan:Q", alt.Tooltip("Porsi:Q", format=".1%")])
+        overview_chart(donut, "overview_status", ["reservation_status"], 250)
+        if notes:
+            st.caption(f'{number(data.is_late_cancellation.sum())} pembatalan terjadi 0–7 hari sebelum kedatangan.')
+    mix, markets = st.columns([1, 1.65], gap="medium")
+    with mix.container(border=True, height="stretch", key="panel_segment_share"):
+        st.subheader("Porsi pesanan per segmen")
+        st.caption("Pilih segmen untuk menyaring tampilan")
+        segment_booking_share(overview_subset(source, active, exclude=(OVERVIEW_SEGMENT,)))
+    with markets.container(border=True, height="stretch", key="panel_top_markets"):
+        st.subheader("Pasar utama")
+        st.caption("Negara asal dengan estimasi penjualan tertinggi · tren bulanan")
+        frame = overview_subset(source, active, exclude=(ORIGIN_FILTER,))
+        top = financial(frame, ["guest_country_code"]).nlargest(8, "Nilai").reset_index(drop=True)
+        monthly = frame.groupby(["guest_country_code", "arrival_month"], observed=True).room_value_proxy.sum().unstack()
+        monthly = monthly.reindex(columns=pd.date_range(start.to_period("M").start_time, end, freq="MS")).fillna(0)
+        top["Negara"] = top.guest_country_code.map(country_name)
+        top["Tren"] = [monthly.loc[c].tolist() for c in top.guest_country_code]
+        top["Batal"] = top["Tingkat batal"] * 100
+        rank_key = "market_rank_" + str(st.session_state.get(f"{ORIGIN_FILTER}_revision", 0))
+
+        def pick_market():
+            rows = st.session_state[rank_key]["selection"]["rows"]
+            if rows:
+                update_chart_filter(ORIGIN_FILTER, {"guest_country_code": top.iloc[rows[0]].guest_country_code})
+        st.dataframe(top[["Negara", "Reservasi", "Nilai", "Tren", "Batal"]], hide_index=True, width="stretch",
+                     on_select=pick_market, selection_mode="single-row", key=rank_key,
+                     column_config={"Nilai": st.column_config.NumberColumn("Penjualan", format="localized"),
+                                    "Tren": st.column_config.AreaChartColumn("Tren", y_min=0),
+                                    "Batal": st.column_config.ProgressColumn("Batal", min_value=0, max_value=100, format="%.1f%%")})
+        if notes and not top.empty:
+            st.caption(f"Pasar teratas: {top.iloc[0].Negara} dengan {number(top.iloc[0].Reservasi)} reservasi.")
+    geo, channel = st.columns([1.25, 1], gap="medium")
+    with geo.container(border=True, height="stretch", key="panel_guest_origin"):
+        st.subheader("Peta asal tamu")
+        st.caption("Kontribusi negara terhadap jumlah tamu yang menginap")
+        guest_origin_map(frame, active.get(ORIGIN_FILTER, {}).get("guest_country_code"))
+    with channel.container(border=True, height="stretch", key="panel_channels"):
+        st.subheader("Kinerja kanal pemesanan")
+        st.caption("Estimasi penjualan kamar dari reservasi terealisasi")
+        channels = financial(data, ["distribution_channel_name", "hotel_name"])
+        channels["Kanal"] = channels.distribution_channel_name.map(channel_name).replace(
+            {"Agen perjalanan / operator tur": "Agen / tur", "Sistem distribusi global (GDS)": "GDS"})
+        chart = alt.Chart(channels).mark_bar(cursor="pointer", size=22).encode(
+            x=alt.X("Nilai:Q", title=None, axis=alt.Axis(format="~s", tickCount=5)),
+            y=alt.Y("Kanal:N", sort="-x", title=None), color=color,
+            tooltip=["Kanal:N", alt.Tooltip("hotel_name:N", title="Hotel"), "Malam:Q", alt.Tooltip("Nilai:Q", title="Penjualan", format=",.0f")])
+        overview_chart(chart, "overview_channels", ["distribution_channel_name", "hotel_name"], 270)
+    overview_room_charts(source, active)
+    with st.expander("Analisis tambahan"):
+        detail = st.segmented_control("Analisis", ["Hotel", "Pembatalan", "Data eksternal"], key="more_business")
+        if detail == "Hotel":
+            hotel_comparison(data)
+        elif detail == "Pembatalan":
+            monthly_cancellation_rate(data)
+        elif detail == "Data eksternal":
+            overview_external_charts(source, active, start, end, (start, end), revision)
+    with st.expander("Cara membaca angka"):
+        st.caption(SALES_NOTE)
+
+
 def overview(data, history, start, end, coverage_start, revision, *, clean=False):
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     arrival_range = (start, end)
     active = st.session_state.setdefault("chart_filters", {})
+    if clean and "overview_trend" in active:
+        active["overview_trend"].pop("month", None)
+    active.pop("overview_segment_sales", None)
     active.pop("overview_semester", None)
     active.pop("overview_risk_by_hotel", None)
     source = data
@@ -392,7 +580,7 @@ def overview(data, history, start, end, coverage_start, revision, *, clean=False
                   "stay_nights": lambda v: "15+ malam" if v == 15 else f"{v} malam"}
         chart_names = {"overview_trend": "Tren penjualan", ORIGIN_FILTER: "Negara asal",
                        "overview_status": "Hasil akhir", "overview_channels": "Kanal",
-                       "overview_weekdays": "Hari kedatangan", "overview_drivers": "Malam dan tarif",
+                       ARRIVAL_GRID: "Hari dan bulan", "overview_weekdays": "Hari kedatangan", "overview_drivers": "Malam dan tarif",
                        "overview_late": "Pembatalan mendadak", SALES_YEAR_CHART: "Penjualan per bulan",
                        OVERVIEW_SEGMENT: "Segmen", OVERVIEW_MONTH: "Bulan kedatangan", OVERVIEW_TOURISM: "Lama menginap di wilayah",
                        "overview_weather_rate": "Suhu dan tarif", OVERVIEW_HOLIDAY: "Hari kedatangan",
@@ -429,11 +617,14 @@ def overview(data, history, start, end, coverage_start, revision, *, clean=False
     by_month = financial(data, ["arrival_month"]).sort_values("arrival_month")
     with st.container(key="overview_kpis" if clean else "performance_kpis"):
         cards([
+            ("Total reservasi", number(len(data)), "Seluruh status pesanan"),
             (SALES, number(value), comparison),
             ("Malam menginap", number(nights), f'{number(control["check_outs"])} reservasi menginap'),
             ("Tarif rata-rata per malam", number(value / priced_nights if priced_nights else None, 2), "Per malam bertarif valid"),
             ("Tingkat pembatalan", number(control["cancellation_rate"]*100,1)+"%", f'{number(control["cancellations"])} pesanan batal'),
-        ], [by_month.Nilai, by_month.Malam, by_month["ADR tertimbang"], by_month["Tingkat batal"]])
+        ], [by_month.Reservasi, by_month.Nilai, by_month.Malam, by_month["ADR tertimbang"], by_month["Tingkat batal"]])
+    if clean:
+        return management_overview(data, source, active, start, end, revision)
     with st.container(key="overview_primary_charts" if clean else "performance_primary_charts"):
         left, status_col, right = st.columns([2, 1.08, 1.16] if clean else [1.6, 1, 1.15],
                                          gap="medium" if clean else "small")
@@ -644,12 +835,12 @@ def overview_room_charts(source, active):
     rates_col, stays_col = st.columns(2)
     stayed = source.loc[source.reservation_status.eq("Check-Out")]
     with rates_col.container(border=True, key="panel_room_rate_distribution"):
-        st.subheader("Sebaran tarif per orang")
-        st.caption("Tarif per malam dibagi jumlah tamu. Klik titik median untuk menyaring.")
+        st.subheader("Sebaran tarif kamar")
+        st.caption("Tarif kamar per malam. Klik titik median untuk menyaring.")
         room_rate_distribution(overview_subset(stayed, active, exclude=(OVERVIEW_ROOM,)))
     with stays_col.container(border=True, key="panel_stay_length"):
         st.subheader("Sebaran lama menginap")
-        st.caption("Persentase tamu menurut jumlah malam, dihitung terpisah untuk tiap hotel.")
+        st.caption("Jumlah reservasi terealisasi menurut durasi menginap.")
         stay_length_share(overview_subset(stayed, active, exclude=(OVERVIEW_STAY,)))
 
 
@@ -678,7 +869,7 @@ def segment_booking_share(data):
         strokeWidth=alt.condition(alt.datum.market_segment_name == (selected or ""), alt.value(2), alt.value(.5)),
         tooltip=["Segmen:N", "Jumlah pesanan:N", "Porsi:N"],
     )
-    overview_chart(chart, OVERVIEW_SEGMENT, ["market_segment_name"], 310)
+    overview_chart(chart, OVERVIEW_SEGMENT, ["market_segment_name"], 265)
 
 
 def monthly_guest_average(data, start, end):
@@ -941,7 +1132,7 @@ def room_rate_distribution(data):
     if rates.empty:
         st.info("Belum ada tarif yang bisa dibandingkan untuk pilihan ini.")
         return
-    rates["rate"] = rates.adr / rates.total_guests
+    rates["rate"] = rates.adr
     fields = ["reserved_room_type", "hotel_name"]
     groups = rates.groupby(fields, observed=True).rate
     stats = groups.quantile([.25, .5, .75]).unstack().rename(columns={.25: "q1", .5: "median", .75: "q3"})
@@ -967,11 +1158,11 @@ def room_rate_distribution(data):
         fig.add_scatter(x=x, y=group["median"], mode="markers", name=hotel, legendgroup=hotel, showlegend=False,
                         marker=dict(size=8, color=color, line=dict(width=1, color="#171921")),
                         customdata=group[[*fields, "q1", "q3", "bookings"]].values,
-                        hovertemplate=("Kamar %{customdata[0]}<br>Median %{y:,.2f} per orang per malam"
+                        hovertemplate=("Kamar %{customdata[0]}<br>Median %{y:,.2f} per kamar per malam"
                                        "<br>50% tengah: %{customdata[2]:,.2f} - %{customdata[3]:,.2f}"
                                        "<br>%{customdata[4]:,} pesanan<extra>%{fullData.name}</extra>"))
     fig.update_xaxes(tickmode="array", tickvals=list(positions.values()), ticktext=room_types, title="Tipe kamar dipesan")
-    fig.update_yaxes(title="Tarif per orang per malam", rangemode="tozero")
+    fig.update_yaxes(title="Tarif per kamar per malam", rangemode="tozero")
     selectable_plot(fig, OVERVIEW_ROOM, fields, state_key="chart_filters")
 
 
@@ -980,16 +1171,13 @@ def stay_length_share(data):
         st.info("Belum ada tamu yang menginap untuk pilihan ini.")
         return
     nights = data.total_nights.clip(upper=15).rename("stay_nights")
-    stays = data.groupby([nights, "hotel_name"], observed=True).total_guests.sum().reset_index(name="Tamu")
-    total = stays.groupby("hotel_name").Tamu.transform("sum")
-    stays["Porsi tamu"] = stays.Tamu / total.where(total.gt(0))
+    stays = data.groupby([nights, "hotel_name"], observed=True).size().reset_index(name="Reservasi")
     stays["Malam"] = stays.stay_nights.astype(str).replace("15", "15+")
-    fig = px.bar(stays, x="Malam", y="Porsi tamu", color="hotel_name", barmode="group",
-                 color_discrete_map=HOTELS, custom_data=["stay_nights", "hotel_name", "Tamu"],
+    fig = px.bar(stays, x="Malam", y="Reservasi", color="hotel_name", barmode="group",
+                 color_discrete_map=HOTELS, custom_data=["stay_nights", "hotel_name", "Reservasi"],
                  category_orders={"Malam": [str(n) for n in range(15)] + ["15+"]}, labels=METRICS)
     fig.update_xaxes(title="Lama menginap (malam)", type="category")
-    fig.update_yaxes(tickformat=".0%")
-    fig.update_traces(hovertemplate="%{x} malam<br>%{customdata[2]:,} tamu · %{y:.1%}<extra>%{fullData.name}</extra>")
+    fig.update_traces(hovertemplate="%{x} malam<br>%{y:,} reservasi<extra>%{fullData.name}</extra>")
     selectable_plot(fig, OVERVIEW_STAY, ["stay_nights", "hotel_name"], state_key="chart_filters")
 
 
@@ -1329,8 +1517,11 @@ def insights(data, start, end):
 def risk_simulation():
     _, published = classification_state()
     if not published:
-        st.info("Hasil Random Forest untuk data aktif belum tersedia.")
+        st.info("Hasil CatBoost untuk data aktif belum tersedia.")
         return
+    threshold = published["report"]["models"]["catboost"]["thresholds"]["validation_f1"]
+    st.caption(f"Simulasi historis CatBoost · {len(published['report']['features'])} fitur Data Mart · ambang F1 validasi {threshold:.4f}. "
+               "Target Canceled. Tanggal status hanya menentukan apakah pesanan masih aktif.")
     start,end = [pd.Timestamp(v).date() for v in published["report"]["test_booking_dates"]]
     left,right = st.columns(2)
     day = left.date_input("Tanggal simulasi",min(start+pd.Timedelta(days=7),end),min_value=start,max_value=end,
@@ -1345,7 +1536,7 @@ def risk_simulation():
     reservations = analysis_subset(reservations, [key])
     at_risk = reservations.loc[reservations.at_risk.eq(True)]
     cards([("Pesanan aktif", number(len(reservations)), "Pada akhir hari yang dipilih"),
-           ("Berisiko batal", number(len(at_risk)), "Menurut Random Forest"),
+           ("Berisiko batal", number(len(at_risk)), "Menurut CatBoost"),
            ("Malam dalam pesanan berisiko", number(at_risk.total_nights.sum()), "Durasi yang dipesan")])
     if reservations.empty:
         st.info("Tidak ada pesanan aktif sebelum kedatangan pada pilihan ini.")

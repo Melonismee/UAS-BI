@@ -17,7 +17,7 @@ from dashboard.data import (
 )
 from dashboard.views import number
 
-PAGES = ["Overview", "Analisis Bisnis", "Evaluasi Model", "Insight"]
+PAGES = ["Overview", "Business Analytics", "Machine Learning", "Insights & Pipeline"]
 
 
 def check(app):
@@ -32,51 +32,12 @@ def single_choice_indices(widget):
     return [widget.options.index(widget.format_func(value)) for value in values]
 
 
-def validate_benchmark(app, published, cases):
-    report = published["benchmark"]
-    assert any("02/01/2017–31/08/2017 · 26.213 pesanan" in item.value for item in app.caption)
-    assert app.selectbox(key="benchmark_model").options == ["Random Forest", "LightGBM", "CatBoost"]
-    assert len(app.dataframe[0].value)==3
-    rows = app.dataframe[1].value
-    assert len(rows) == 6
-    for (code, scenarios), (_, model_rows) in zip(
-            ((code, report["results"][code]) for code in ("rf", "lgbm", "catboost")),
-            rows.groupby("Model", sort=False), strict=True):
-        for setting, (_, row) in zip(("original", "validation_f1"), model_rows.iterrows(), strict=True):
-            result = scenarios[setting]
-            assert row["AUC latih"] == result["train"]["roc_auc"]
-            assert row["AUC validasi"] == result["validation"]["roc_auc"]
-            assert row["AUC uji"] == result["classification"]["roc_auc"]
-            assert row["F1"] == result["classification"]["f1"] * 100
-            assert row["Batal dalam kuota"] == result["priority"]["model"]["cancellations_detected"], code
-    assert rows["Batal dalam kuota"].between(0, 3255).all()
-    for code, setting in (("rf", "original"), ("lgbm", "validation_f1"), ("catboost", "validation_f1")):
-        app.selectbox(key="benchmark_model").set_value(code).run()
-        check(app)
-        matrix = next(item.proto.body for item in app.get("html") if 'class="outcome-matrix"' in item.proto.body)
-        counts = report["results"][code][setting]["classification"]["confusion_matrix"]
-        assert re.findall(r"<strong>([\d.]+)</strong>", matrix) == [number(n) for row in counts for n in row]
-    app.selectbox(key="benchmark_metric").set_value("ROC-AUC").run()
+def choose(app, key, value):
+    control = app.button_group(key=key)
+    control.set_value([value] if isinstance(control.value, list) else value).run()
     check(app)
-    app.button_group(key="prediction_view").set_value(["Prioritas per model"]).run()
-    check(app)
-    assert any("3.255" in item.proto.body and "Ditinjau per model" in item.proto.body for item in app.get("html"))
-    for week in ("2017-01-02", "2017-08-28"):
-        app.selectbox(key="benchmark_week").set_value(week).run()
-        check(app)
-        tested = report["results"]["rf"]["original"]["weekly"][week]["model"]["reviewed"]
-        if tested:
-            assert 0 < tested <= 100 and len(app.get("plotly_chart")) == 1
-        else:
-            assert any("Tidak ada pesanan yang bisa diprioritaskan" in item.value for item in app.info)
-    app.button_group(key="prediction_view").set_value(["Cara kerja model"]).run()
-    check(app)
-    assert any("mart.booking_ml_features" in item.value for item in app.markdown)
-    assert any("Model acuan tim reservasi" in item.value for item in app.markdown)
-    cases.extend(["current_algorithm_benchmark", "weekly_benchmark_priorities", "model_methodology"])
 
 
-@patch.object(ButtonGroup, "indices", property(single_choice_indices))
 def main():
     st.cache_data.clear()
     current = state()
@@ -101,22 +62,13 @@ def main():
     assert data.source_row_number.is_unique and data.guest_country_code.nunique() > 1
     priced = data[data.reservation_status.eq("Check-Out") & data.adr.ge(0)]
     assert abs(data.room_value_proxy.sum() - (priced.adr * priced.total_nights).sum()) < 0.01
-    app = AppTest.from_file("dashboard/app.py", default_timeout=90).run()
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py").resolve()), default_timeout=90).run()
     check(app)
     assert app.title[0].value == "Overview"
     assert {item.value for item in app.subheader} >= {
-        "Peta asal tamu", "Penjualan kamar per bulan dan tahun", "Tarif kamar dan suhu per bulan",
-        "Ketepatan prediksi CatBoost", "Malam yang dibatalkan mendadak",
+        "Tren penjualan kamar", "Hasil akhir pesanan", "Pasar utama", "Kinerja kanal pemesanan",
+        "Sebaran tarif kamar", "Sebaran lama menginap",
     }
-    app.query_params["tampilan"] = "baru"
-    app.run()
-    check(app)
-    assert app.title[0].value == "Overview"
-    assert {item.value for item in app.subheader} >= {
-        "Tren penjualan kamar", "Hasil akhir pesanan", "5 pasar terbesar", "Perbandingan hotel",
-    }
-    assert len(app.get("arrow_vega_lite_chart")) == 2 and len(app.get("plotly_chart")) == 1
-    assert any("119.390 reservasi" in heading.proto.help for heading in app.subheader)
     assert not any(group.key == "overview_period" for group in app.button_group)
     assert app.date_input(key="dates").value == (date(2015, 7, 1), date(2017, 8, 31))
     app.date_input(key="dates").set_value((date(2017, 6, 1), date(2017, 8, 31))).run()
@@ -137,72 +89,54 @@ def main():
     cases = ["management_kpi", "city_2016_reconciled", "empty_filter", "financial_proxy_reconciled"]
     app.radio(key="page").set_value(PAGES[1]).run()
     check(app)
+    assert len(app.get("plotly_chart")) >= 4
+    choose(app, "analysis_section", "Market Analysis")
     for dimension in ["Kelompok pemesan", "Cara memesan", "Jenis pelanggan", "Negara asal"]:
-        app.button_group(key="market_dimension").set_value([dimension]).run()
+        choose(app,"market_dimension",dimension)
+    choose(app,"ine_indicator","nights")
+    for layer in ["Hari libur","Hujan"]:
+        app.radio(key="context_layer").set_value(layer).run()
         check(app)
-        assert any("Perkiraan penjualan kamar" in table.value.columns for table in app.dataframe)
-    app.multiselect(key="countries").set_value(["PRT"]).run()
-    check(app)
+    app.multiselect(key="countries").set_value(["PRT"])
     app.multiselect(key="channels").set_value(["Direct"]).run()
-    check(app)
     app.radio(key="page").set_value(PAGES[0]).run()
     check(app)
     expected = int((data.guest_country_code.eq("PRT") & data.distribution_channel_name.eq("Direct")).sum())
-    assert any(f'{expected:,}'.replace(",", ".") + " reservasi" in x.value for x in app.caption)
-    app.multiselect(key="countries").set_value([])
-    app.multiselect(key="channels").set_value([]).run()
+    assert any(number(expected) in x.proto.body for x in app.get("html"))
+    app.button(key="reset_overview").click().run()
     app.radio(key="page").set_value(PAGES[1]).run()
+    choose(app,"analysis_section","Business Actions")
+    app.slider(key="days_left").set_value(7).run()
     check(app)
-    for segment in ["Kamar & Waktu Pesan", "Simulasi Risiko Pembatalan", "Pembatalan Aktual", "Hotel & Pasar Portugal"]:
-        app.button_group(key="analysis_section").set_value([segment]).run()
-        check(app)
-        assert len(app.get("plotly_chart")) >= 1
-        cases.append(segment)
-        if segment == "Simulasi Risiko Pembatalan":
-            app.selectbox(key="risk_hotel").set_value("City Hotel").run()
-            check(app)
-            assert app.date_input(key="risk_day").value==date(2017,1,9)
-            queue = next(table.value for table in app.dataframe if "priority" in table.value.columns)
-            assert len(queue) == 25 and queue.at_risk.all()
-            assert queue.hotel_name.eq("City Hotel").all() and queue.days_until_arrival.gt(0).all()
-            assert queue.probability.is_monotonic_decreasing
-            assert queue.priority.tolist() == list(range(1, 26))
-            app.selectbox(key="risk_queue_limit").set_value(10).run()
-            check(app)
-            reduced_queue = next(table.value for table in app.dataframe if "priority" in table.value.columns)
-            assert reduced_queue.source_row_number.tolist() == queue.source_row_number.head(10).tolist()
-            cases.append("risk_queue_order_filters_and_limit")
-        if segment == "Pembatalan Aktual":
-            app.slider(key="days_left").set_value(7).run()
-            check(app)
-            cases.append("resale_window")
-        if segment == "Hotel & Pasar Portugal":
-            app.button_group(key="ine_indicator").set_value(["nights"]).run()
-            check(app)
-            assert any("malam per orang" in item.value for item in app.caption)
+    app.radio(key="action").set_value("Prioritas konfirmasi").run()
+    check(app)
+    app.selectbox(key="risk_hotel").set_value("City Hotel").run()
+    check(app)
+    queue = next(table.value for table in app.dataframe if "priority" in table.value.columns)
+    assert len(queue)==25 and queue.hotel_name.eq("City Hotel").all()
+    assert queue.probability.is_monotonic_decreasing and queue.days_until_arrival.gt(0).all()
+    assert queue.probability.ge(published["report"]["models"]["catboost"]["thresholds"]["validation_f1"]).all()
+    app.selectbox(key="risk_queue_limit").set_value(10).run()
+    check(app)
+    reduced = next(table.value for table in app.dataframe if "priority" in table.value.columns)
+    assert reduced.source_row_number.tolist()==queue.source_row_number.head(10).tolist()
+    cases.extend(["market_filters","resale_window","catboost_queue_order_filters_limit"])
     app.radio(key="page").set_value(PAGES[2]).run()
     check(app)
-    assert app.title[0].value == "Evaluasi Model"
-    with patch("dashboard.cancellation.classification_state", return_value=({"status":"failed"}, None)):
-        app.run()
-        assert any("Pembaruan klasifikasi gagal" in item.value for item in app.warning)
-        assert not app.selectbox
-    with patch("dashboard.cancellation.classification_state", return_value=({"status":"failed"}, published)):
-        app.run()
-        assert app.warning and app.selectbox(key="benchmark_model")
-    app.run()
-    cases.append("failed_classification_with_and_without_published_result")
-    validate_benchmark(app, {"benchmark": published["report"]}, cases)
+    assert sum("outcome-matrix" in x.proto.body and "<table" in x.proto.body for x in app.get("html"))==2
+    choose(app,"model_section","Model Interpretation")
+    assert len(app.get("plotly_chart"))==2
     menu_labels = ["Overview", *PAGES[1:]]
     assert all(label.endswith(page) for label, page in zip(app.radio(key="page").options, menu_labels, strict=True))
     app.radio(key="page").set_value(PAGES[3]).run()
     check(app)
     assert not app.get("plotly_chart")
-    assert sum(item.label == "Lihat angkanya" for item in app.expander) == 5
-    assert any("170 pembatalan lebih banyak" in item.proto.body for item in app.get("html"))
-    cases.extend(["full_cancellation_test_population", "cancellation_methodology", "five_actionable_insights", "country_filter"])
+    assert sum(item.label == "Interpretasi dan dampak" for item in app.expander) == 5
+    choose(app,"insight_section","Pipeline Monitoring")
+    assert any(item.value=="Riwayat pemuatan" for item in app.subheader)
+    cases.extend(["model_comparison","model_interpretation","five_actionable_insights","country_filter","pipeline_monitoring"])
     with patch("dashboard.data.state", side_effect=RuntimeError("Simulated unavailable database")):
-        failed = AppTest.from_file("dashboard/app.py", default_timeout=90).run()
+        failed = AppTest.from_file(str(Path(__file__).with_name("app.py").resolve()), default_timeout=90).run()
         assert not len(failed.exception) and any("Data mart belum" in x.value for x in failed.error)
     cases.append("unavailable_database_friendly_message")
     report = {"status": "verified", "verified_at": datetime.now(timezone.utc).isoformat(),
