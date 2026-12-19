@@ -18,11 +18,11 @@ Perbandingan kinerja pasar dan kanal pemesanan.
 </details>
 
 <details>
-<summary><strong>Machine Learning · Model Evaluation</strong></summary>
+<summary><strong>Machine Learning · Model Evaluation & Prediksi Reservasi</strong></summary>
 
-![Perbandingan hasil klasifikasi CatBoost dengan dan tanpa tanggal status akhir](docs/dashboard/model-evaluation.png)
+![Perbandingan keempat model klasifikasi (Regresi Logistik, Random Forest, CatBoost 23f & 26f)](docs/dashboard/model-evaluation.png)
 
-Perbandingan hasil klasifikasi CatBoost dengan dan tanpa tanggal status akhir.
+Perbandingan keempat model klasifikasi pada 35.763 data uji yang sama, dilengkapi tab **Model Interpretation** dan **Prediksi Reservasi** (input tunggal 6 preset & unggah CSV massal berbasis CatBoost 23 fitur).
 
 </details>
 
@@ -70,8 +70,8 @@ flowchart TD
 | ETL dan kualitas | [Reservasi](src/booking_pipeline.py), [integrasi eksternal](src/external_pipeline.py), [validasi reservasi](src/validate_booking.py), [validasi integrasi](src/validate_external.py) |
 | Orkestrasi | [DAG Airflow](dags/nhg_pipeline.py), [eksekusi dan log](src/orchestration.py) |
 | PostgreSQL | [Staging, curated dan fakta reservasi](sql/001_booking.sql), [fakta cuaca dan pariwisata](sql/002_external.sql), [mart dasbor](sql/004_dashboard.sql) |
-| Analitik | [Fitur dan evaluasi CatBoost](src/ml_kaggle_nitesh_replica.py), [fitur menurut waktu pemesanan](src/ml_point_in_time_features.py), [publikasi skor](src/catboost_priority.py) |
-| Antarmuka | [Streamlit](dashboard/app.py), [akses data](dashboard/data.py), [pengujian](dashboard/validate.py) |
+| Analitik | [Eksperimen 4 model & ekspor CatBoost](src/ml_kaggle_nitesh_replica.py), [fitur menurut waktu pemesanan](src/ml_point_in_time_features.py), [publikasi skor](src/catboost_priority.py) |
+| Antarmuka & Uji | [Streamlit](dashboard/app.py), [prediksi reservasi](dashboard/predictor.py), [akses data](dashboard/data.py), [validasi 14 kasus](dashboard/validate.py), [uji Black Box 22 skenario](dashboard/blackbox_suite.py) |
 
 Skema Galaxy menghubungkan fakta reservasi, cuaca harian, dan statistik pariwisata melalui dimensi yang sesuai dengan tingkat perincian masing-masing. Dimensi hotel, tanggal, segmen, kanal, negara, dan tipe kamar mendukung analisis reservasi. Pemeriksaan integrasi memastikan penggabungan tidak menggandakan reservasi.
 
@@ -111,7 +111,7 @@ Skrip menghasilkan kredensial lokal ketika konfigurasi pertama kali dibuat. [.en
 
 Airflow mencoba ulang tugas yang gagal hingga dua kali dengan jeda awal 15 detik dan batas dua menit. Periksa log tugas serta `logs/orchestration.log`. Jika API gagal, periksa koneksi atau pilih snapshot yang sudah disiapkan. Jika PostgreSQL terputus, pulihkan layanan terlebih dahulu. Untuk kegagalan integritas atau transformasi, periksa checksum, skema, dan catatan karantina. Jalankan ulang setelah penyebabnya diperbaiki.
 
-Gunakan PostgreSQL di `localhost:55432`, basis data `nhg`, dan akun `nhg_reader` untuk [validasi reservasi](sql/verify_booking.sql) dan [validasi eksternal](sql/verify_external.sql).
+Gunakan PostgreSQL di `localhost:55432` (atau ubah `NHG_DB_PORT=15432` di `.env` jika port `55432` masuk rentang cadangan dinamis Windows Hyper-V), basis data `nhg`, dan akun `nhg_reader` untuk [validasi reservasi](sql/verify_booking.sql) dan [validasi eksternal](sql/verify_external.sql).
 
 ```sql
 SELECT count(*) AS total, count(DISTINCT source_row_number) AS unik
@@ -120,33 +120,36 @@ FROM mart.booking_context;
 
 Kedua nilai pada data acuan harus sama dengan 119.390. Selisih jumlah menunjukkan perlunya pemeriksaan kunci dan hasil penggabungan.
 
-## 4. Latih dan evaluasi dua varian CatBoost
+## 4. Latih dan evaluasi keempat model klasifikasi
 
-Tahap `ml_experiments` menjalankan [klasifikasi terjadwal](src/classification_run.py). Jalankan perbandingan dua varian di bawah ini secara terpisah setelah DAG berhasil. Ulangi setiap kali versi reservasi berubah.
+Tahap `ml_experiments` menjalankan [klasifikasi terjadwal](src/classification_run.py). Jalankan perbandingan bertahap keempat model di bawah ini secara terpisah setelah DAG berhasil. Ulangi setiap kali versi reservasi berubah.
 
 ```powershell
 docker compose exec -T -w /app airflow-scheduler /opt/airflow/nhg-venv/bin/python -m src.ml_kaggle_nitesh_replica --seed 42
 ```
 
-Kedua model membaca `mart.booking_context`. Setelah 180 reservasi tanpa tamu dikeluarkan, pembagian acak menghasilkan 83.447 baris latih dan 35.763 baris uji. Target positif mencakup pembatalan dan ketidakhadiran tamu.
+Keempat model membaca `mart.booking_context` pada baris latih dan uji yang identik. Setelah 180 reservasi tanpa tamu dikeluarkan, pembagian acak menghasilkan 83.447 baris latih (70%) dan 35.763 baris uji (30%). Target positif mencakup pembatalan (`Canceled`) dan ketidakhadiran tamu (`No-Show`).
 
-| Model | Akurasi acuan | F1 kelas positif | Interpretasi |
-|---|---:|---:|---|
-| CatBoost 23 fitur | 84,29% | 76,91% | Acuan tanpa tanggal status akhir |
-| CatBoost 26 fitur | 99,66% | 99,55% | Tahun, bulan, dan hari status akhir menyebabkan kebocoran target |
+| Model | Akurasi | F1 kelas positif | ROC-AUC | Peran & interpretasi |
+|---|---:|---:|---:|---|
+| Regresi Logistik (23 fitur) | 79,76% | 67,06% | 0,8454 | Baseline linear (`StandardScaler`, tanpa tanggal status akhir) |
+| Random Forest (23 fitur) | 82,64% | 72,43% | 0,9028 | Pembanding ensemble (`100` pohon, `max_depth=12`) |
+| **CatBoost (23 fitur · Terpilih)** | **84,29%** | **76,91%** | **0,9101** | **Model operasional bebas kebocoran; diekspor ke `.cbm` untuk dasbor** |
+| CatBoost (26 fitur · Uji Leakage) | 99,66% | 99,55% | 0,9999 | Tambahan tahun/bulan/hari status akhir membuktikan kebocoran target |
 
-Akurasi 99,66% hanya berlaku untuk klasifikasi retrospektif. Pembagian acak juga belum menguji generalisasi ke periode mendatang. Simulasi prioritas konfirmasi pada dasbor menggunakan skor terpisah.
+Akurasi 99,66% hanya berlaku untuk audit kebocoran target pada data historis dan tidak dipakai untuk prediksi reservasi baru. Pembagian acak juga belum menguji generalisasi ke periode mendatang. Simulasi prioritas konfirmasi pada dasbor menggunakan skor terpisah.
 
-Buka `outputs/ml_kaggle_nitesh_replica/<waktu>/report.json`. Cocokkan `source`, `snapshots`, dan `split` sebelum membandingkan metrik, matriks konfusi, dan bobot fitur. Modul menyimpan hasil evaluasi dalam JSON. Dasbor membaca laporan terbaru yang bersumber dari Data Mart.
+Buka `outputs/ml_kaggle_nitesh_replica/<waktu>/report.json` (beserta model biner `without_final_status_date.cbm`). Cocokkan `source`, `snapshots`, dan `split` sebelum membandingkan metrik, matriks konfusi, dan bobot fitur. Dasbor membaca laporan dan artefak model terbaru yang bersumber dari Data Mart.
 
 ## 5. Jalankan dan uji dasbor
 
 ```powershell
 ./scripts/setup-dashboard.ps1
-docker compose exec -T dashboard python -m dashboard.validate
+docker compose --profile dashboard exec -T dashboard python -m dashboard.validate
+./scripts/run-blackbox.ps1 -Mode apptest
 ```
 
-Buka [Streamlit](http://localhost:8502). Cocokkan angka tanpa filter di **Overview** dengan hasil SQL. Periksa filter **Business Analytics**, hasil aktual dan prediksi di **Machine Learning**, serta rekomendasi dan status proses di **Insights & Pipeline**. Pengujian menghasilkan `outputs/validation_dashboard.json` dengan status `verified` jika pemeriksaan berhasil.
+Buka [Streamlit](http://localhost:8502). Cocokkan angka tanpa filter di **Overview** dengan hasil SQL. Periksa filter **Business Analytics**, evaluasi 4 model serta tab **Prediksi Reservasi** (6 preset siap pakai dan unggah CSV massal) di **Machine Learning**, serta rekomendasi dan status proses di **Insights & Pipeline**. Pengujian menghasilkan `outputs/validation_dashboard.json` (`14/14` kasus, status `verified`) serta `outputs/blackbox/blackbox_apptest_report.json` (`22/22` skenario Black Box lulus). Untuk menjalankan pengujian Black Box dengan tangkapan layar browser Chrome (Playwright), gunakan `./scripts/run-blackbox.ps1 -Mode playwright`.
 
 Untuk menghentikan layanan tanpa menghapus volume, jalankan `docker compose --profile airflow --profile dashboard stop`. Untuk memulai kembali kontainer yang sama, gunakan `docker compose --profile airflow --profile dashboard start` lalu ulangi langkah 3–5 jika data berubah.
 

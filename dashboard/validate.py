@@ -38,6 +38,7 @@ def choose(app, key, value):
     check(app)
 
 
+@patch.object(ButtonGroup, "indices", property(single_choice_indices))
 def main():
     st.cache_data.clear()
     current = state()
@@ -123,9 +124,40 @@ def main():
     cases.extend(["market_filters","resale_window","catboost_queue_order_filters_limit"])
     app.radio(key="page").set_value(PAGES[2]).run()
     check(app)
-    assert sum("outcome-matrix" in x.proto.body and "<table" in x.proto.body for x in app.get("html"))==2
+    assert sum("outcome-matrix" in x.proto.body and "<table" in x.proto.body for x in app.get("html"))==4
     choose(app,"model_section","Model Interpretation")
-    assert len(app.get("plotly_chart"))==2
+    assert len(app.get("plotly_chart"))==4
+    choose(app,"model_section","Prediksi Reservasi")
+    for preset_key, expected_pred in (
+        ("preset_stay_very_safe", "Cenderung Menginap"),
+        ("preset_stay_safe", "Cenderung Menginap"),
+        ("preset_stay_borderline", "Cenderung Menginap"),
+        ("preset_cancel_mid", "Berisiko Batal"),
+        ("preset_cancel_high", "Berisiko Batal"),
+        ("preset_cancel_very_high", "Berisiko Batal"),
+    ):
+        app.button(key=preset_key).click().run()
+        check(app)
+        assert any("Hasil prediksi reservasi" == item.value for item in app.subheader)
+        res = app.session_state["last_single_prediction"]
+        assert res["prediction"] == expected_pred, (preset_key, res)
+    next(b for b in app.button if b.label == "Prediksi risiko pembatalan").click().run()
+    check(app)
+    from dashboard.data import kaggle_replica_model_artifact
+    from dashboard.predictor import load_catboost_model, predict_batch, sample_template_frame
+    rep_pred, model_path = kaggle_replica_model_artifact()
+    assert rep_pred and model_path
+    batch_out, batch_missing, batch_unknown = predict_batch(
+        sample_template_frame(),
+        load_catboost_model(str(model_path)),
+        rep_pred["results"]["without_final_status_date"]["features"],
+        float(rep_pred.get("adr_log_mean", 4.53)),
+    )
+    assert len(batch_out) == 6 and not batch_missing and not batch_unknown
+    assert int(batch_out["prediksi"].eq("Cenderung Menginap").sum()) == 3
+    assert int(batch_out["prediksi"].eq("Berisiko Batal").sum()) == 3
+    assert batch_out["probabilitas_batal"].between(0.0, 1.0).all()
+    cases.append("catboost_23f_single_and_batch_prediction")
     menu_labels = ["Overview", *PAGES[1:]]
     assert all(label.endswith(page) for label, page in zip(app.radio(key="page").options, menu_labels, strict=True))
     app.radio(key="page").set_value(PAGES[3]).run()

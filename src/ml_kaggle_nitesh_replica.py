@@ -10,8 +10,12 @@ import catboost
 import numpy as np
 import pandas as pd
 import sklearn
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, roc_auc_score
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 
 NOTEBOOK_URL = "https://www.kaggle.com/code/niteshyadav3103/hotel-booking-prediction-99-5-acc"
@@ -124,26 +128,70 @@ def run(seed=42):
         "final_status_date_features": STATUS_DATE_FEATURES,
         "results": {},
     }
-    for name, columns in (
-        ("notebook_replica", features.columns.to_list()),
-        ("without_final_status_date", features.columns.drop(STATUS_DATE_FEATURES).to_list()),
-    ):
-        model = catboost.CatBoostClassifier(iterations=100, thread_count=4, allow_writing_files=False, verbose=False)
+    out = Path("outputs/ml_kaggle_nitesh_replica") / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    out.mkdir(parents=True)
+    report["adr_log_mean"] = float(features["adr"].mean())
+    cols_23 = features.columns.drop(STATUS_DATE_FEATURES).to_list()
+    cols_26 = features.columns.to_list()
+    experiments = [
+        (
+            "logistic_regression_23f",
+            cols_23,
+            make_pipeline(StandardScaler(), LogisticRegression(max_iter=500, random_state=seed)),
+            "Baseline sederhana (Regresi Logistik · 23 fitur)",
+        ),
+        (
+            "random_forest_23f",
+            cols_23,
+            RandomForestClassifier(
+                n_estimators=100, max_depth=12, min_samples_leaf=5, random_state=seed, n_jobs=4
+            ),
+            "Pembanding ensemble (Random Forest max_depth=12 · 23 fitur)",
+        ),
+        (
+            "without_final_status_date",
+            cols_23,
+            catboost.CatBoostClassifier(iterations=100, thread_count=4, allow_writing_files=False, verbose=False),
+            "Model terpilih (CatBoost · 23 fitur tanpa tanggal status akhir)",
+        ),
+        (
+            "notebook_replica",
+            cols_26,
+            catboost.CatBoostClassifier(iterations=100, thread_count=4, allow_writing_files=False, verbose=False),
+            "Uji kebocoran target (CatBoost · 26 fitur dengan tanggal status akhir)",
+        ),
+    ]
+    for name, columns, model, role in experiments:
         model.fit(x_train[columns], y_train)
         predicted = model.predict(x_test[columns])
         probabilities = model.predict_proba(x_test[columns])[:, 1]
-        report["results"][name] = {
+        if hasattr(model, "feature_importances_"):
+            weights = model.feature_importances_.tolist()
+        elif hasattr(model, "named_steps") and "logisticregression" in model.named_steps:
+            weights = np.abs(model.named_steps["logisticregression"].coef_[0]).tolist()
+        else:
+            weights = [0.0] * len(columns)
+        entry = {
+            "role": role,
             "features": columns,
             "accuracy": accuracy_score(y_test, predicted),
             "roc_auc": roc_auc_score(y_test, probabilities),
             "classification_report": classification_report(y_test, predicted, output_dict=True, zero_division=0),
             "confusion_matrix": confusion_matrix(y_test, predicted, labels=[0, 1]).tolist(),
-            "feature_importance": dict(zip(columns, model.feature_importances_.tolist())),
+            "feature_importance": dict(zip(columns, weights)),
         }
-        print(f"{name}: accuracy={report['results'][name]['accuracy']:.6f}", flush=True)
+        if name == "without_final_status_date":
+            model_file = "without_final_status_date.cbm"
+            model.save_model(str(out / model_file))
+            entry["model_file"] = model_file
+        report["results"][name] = entry
+        print(
+            f"{name}: accuracy={entry['accuracy']:.6f} "
+            f"f1={entry['classification_report']['1']['f1-score']:.6f} "
+            f"roc_auc={entry['roc_auc']:.6f}",
+            flush=True,
+        )
 
-    out = Path("outputs/ml_kaggle_nitesh_replica") / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    out.mkdir(parents=True)
     path = out / "report.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
     print(f"Laporan {path}", flush=True)

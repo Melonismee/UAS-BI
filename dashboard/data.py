@@ -261,6 +261,25 @@ def kaggle_replica_report():
     return None
 
 
+def kaggle_replica_model_artifact():
+    folder = Path(__file__).resolve().parents[1] / "outputs" / "ml_kaggle_nitesh_replica"
+    for path in sorted(folder.glob("*/report.json"), reverse=True):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not (isinstance(report, dict) and report.get("source") == "mart.booking_context"
+                and "results" in report):
+            continue
+        entry = report.get("results", {}).get("without_final_status_date", {})
+        model_file = entry.get("model_file")
+        if model_file:
+            model_path = path.with_name(model_file)
+            if model_path.is_file():
+                return report, model_path
+    return None, None
+
+
 @st.cache_data(ttl=60, max_entries=16, show_spinner=False)
 def daily_risk(run_id, day, hotel):
     with connection() as conn:

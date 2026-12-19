@@ -108,8 +108,7 @@ def kaggle_test_results(report):
     if not report:
         return {}
     results = {}
-    for code in STATUS_DATE_MODEL_NAMES:
-        result = report["results"][code]
+    for code, result in report.get("results", {}).items():
         positive = result["classification_report"]["1"]
         results[code] = {
             "rows": report["split"]["test_rows"],
